@@ -1,0 +1,648 @@
+//! Every command in Moon is an action: bound to keys, listed in the command
+//! palette, and overridable by name in `settings.toml`:
+//!
+//! ```toml
+//! [keybindings]
+//! toggle_view = "ctrl-shift-e"
+//! ```
+
+use gpui::{actions, App};
+use std::collections::BTreeMap;
+pub use univrs_ui::actions::*;
+use univrs_ui::keys::Binding;
+
+actions!(
+    moon,
+    [
+        // files
+        NewMarkdown,
+        NewHtml,
+        NewText,
+        OpenScratchpad,
+        OpenFile,
+        OpenFolder,
+        Save,
+        SaveAs,
+        Revert,
+        Reload,
+        CloseTab,
+        ReopenClosed,
+        RevealInFolder,
+        CopyPath,
+        TogglePin,
+        ExportHtml,
+        PrintDocument,
+        // workspace
+        NextTab,
+        PreviousTab,
+        SelectTab1,
+        SelectTab2,
+        SelectTab3,
+        SelectTab4,
+        SelectTab5,
+        SelectTab6,
+        SelectTab7,
+        SelectTab8,
+        SelectLastTab,
+        ToggleView,
+        ShowCode,
+        ShowRender,
+        ShowSplit,
+        SplitRight,
+        SplitDown,
+        Split,
+        FocusLeft,
+        FocusRight,
+        FocusUp,
+        FocusDown,
+        ResizeLeft,
+        ResizeRight,
+        ResizeUp,
+        ResizeDown,
+        ShowBeside,
+        ClosePane,
+        FocusNextPane,
+        FocusPreviousPane,
+        CommandPalette,
+        QuickOpen,
+        GoToHeading,
+        ToggleSidebar,
+        ToggleOutline,
+        SwitchWorkspace,
+        OpenSettings,
+        PickTheme,
+        StartTour,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
+        ToggleWrap,
+        ToggleMinimap,
+        ToggleLineNumbers,
+        ToggleFullScreen,
+        Minimize,
+        Quit,
+        // find
+        Find,
+        Replace,
+        FindNext,
+        FindPrevious,
+        ReplaceNext,
+        ReplaceAll,
+        GoToLine,
+        FindInFiles,
+        // editor
+        Undo,
+        Redo,
+        Cut,
+        DeleteWordRight,
+        Up,
+        Down,
+        SelectUp,
+        SelectDown,
+        SelectWordLeft,
+        SelectWordRight,
+        SelectHome,
+        SelectEnd,
+        DocStart,
+        DocEnd,
+        SelectDocStart,
+        SelectDocEnd,
+        PageUp,
+        PageDown,
+        SelectPageUp,
+        SelectPageDown,
+        Indent,
+        Outdent,
+        AddCursorAbove,
+        AddCursorBelow,
+        SelectNextOccurrence,
+        SelectAllOccurrences,
+        SelectLine,
+        DeleteLine,
+        MoveLineUp,
+        MoveLineDown,
+        DuplicateLine,
+        ToggleComment,
+        Bold,
+        Italic,
+        InlineCode,
+        InsertLink,
+        CollapseCursors,
+        SortLines,
+        SortLinesDescending,
+        UniqueLines,
+        ReverseLines,
+        JoinLines,
+        TrimTrailingWhitespace,
+        UpperCase,
+        LowerCase,
+        TitleCase,
+        LineEndingsLf,
+        LineEndingsCrlf,
+        SaveAsUtf8,
+    ]
+);
+
+macro_rules! b {
+    ($name:literal, $action:ident, $mac:literal, $win:literal) => {
+        ($name, || Box::new($action), $mac, $win, None)
+    };
+    ($name:literal, $action:ident, $mac:literal, $win:literal, $ctx:literal) => {
+        ($name, || Box::new($action), $mac, $win, Some($ctx))
+    };
+}
+
+pub fn defaults() -> Vec<Binding> {
+    vec![
+        // files
+        b!("new_text", NewText, "cmd-n", "ctrl-n"),
+        b!("new_markdown", NewMarkdown, "cmd-alt-n", "ctrl-alt-n"),
+        b!("open_file", OpenFile, "cmd-o", "ctrl-o"),
+        b!("open_folder", OpenFolder, "cmd-shift-o", "ctrl-shift-o"),
+        b!("save", Save, "cmd-s", "ctrl-s"),
+        b!("save_as", SaveAs, "cmd-shift-s", "ctrl-shift-s"),
+        b!("reload", Reload, "cmd-r", "ctrl-r"),
+        b!("close_tab", CloseTab, "cmd-w", "ctrl-w"),
+        b!("close_tab_alt", CloseTab, "cmd-w", "ctrl-alt-w"),
+        b!("close_pane", ClosePane, "cmd-shift-w", "ctrl-shift-w"),
+        b!("reopen_closed", ReopenClosed, "cmd-shift-t", "ctrl-shift-t"),
+        // workspace
+        b!("next_tab", NextTab, "ctrl-tab", "ctrl-tab"),
+        b!(
+            "previous_tab",
+            PreviousTab,
+            "ctrl-shift-tab",
+            "ctrl-shift-tab"
+        ),
+        b!("next_tab_alt", NextTab, "cmd-shift-]", "ctrl-pagedown"),
+        b!(
+            "previous_tab_alt",
+            PreviousTab,
+            "cmd-shift-[",
+            "ctrl-pageup"
+        ),
+        b!("select_tab_1", SelectTab1, "cmd-1", "alt-1"),
+        b!("select_tab_2", SelectTab2, "cmd-2", "alt-2"),
+        b!("select_tab_3", SelectTab3, "cmd-3", "alt-3"),
+        b!("select_tab_4", SelectTab4, "cmd-4", "alt-4"),
+        b!("select_tab_5", SelectTab5, "cmd-5", "alt-5"),
+        b!("select_tab_6", SelectTab6, "cmd-6", "alt-6"),
+        b!("select_tab_7", SelectTab7, "cmd-7", "alt-7"),
+        b!("select_tab_8", SelectTab8, "cmd-8", "alt-8"),
+        b!("select_last_tab", SelectLastTab, "cmd-9", "alt-9"),
+        b!("toggle_view", ToggleView, "cmd-e", "ctrl-e"),
+        b!("show_split", ShowSplit, "cmd-\\", "ctrl-\\"),
+        // Window keys are Orbit's, so the two apps agree; Moon's earlier keys
+        // stay as hidden alternates (`_alt`). Editing keys (copy, paste,
+        // find, close tab) stay the usual editor ones: Orbit shifts those
+        // only because a shell needs the plain Ctrl keys.
+        b!("split_right", SplitRight, "cmd-alt-d", "ctrl-alt-shift-d"),
+        // Orbit's split: the pane with the keyboard splits along its longer
+        // side, so pressing it again builds a grid.
+        b!("split", Split, "cmd-d", "ctrl-shift-d"),
+        b!("split_right_alt", SplitRight, "cmd-alt-\\", "ctrl-alt-\\"),
+        b!("split_down", SplitDown, "cmd-shift-d", "ctrl-alt-d"),
+        b!(
+            "split_down_alt",
+            SplitDown,
+            "cmd-alt-shift-\\",
+            "ctrl-alt-shift-\\"
+        ),
+        b!("focus_next_pane", FocusNextPane, "cmd-]", "ctrl-alt-]"),
+        b!(
+            "focus_next_pane_alt",
+            FocusNextPane,
+            "cmd-alt-]",
+            "ctrl-alt-right"
+        ),
+        b!(
+            "focus_previous_pane",
+            FocusPreviousPane,
+            "cmd-[",
+            "ctrl-alt-["
+        ),
+        b!(
+            "focus_previous_pane_alt",
+            FocusPreviousPane,
+            "cmd-alt-[",
+            "ctrl-alt-left"
+        ),
+        b!("focus_left", FocusLeft, "cmd-alt-left", "alt-left"),
+        b!("focus_right", FocusRight, "cmd-alt-right", "alt-right"),
+        b!("focus_up", FocusUp, "cmd-alt-up", "alt-up"),
+        b!("focus_down", FocusDown, "cmd-alt-down", "alt-down"),
+        b!("resize_left", ResizeLeft, "cmd-ctrl-left", "alt-shift-left"),
+        b!(
+            "resize_right",
+            ResizeRight,
+            "cmd-ctrl-right",
+            "alt-shift-right"
+        ),
+        b!("resize_up", ResizeUp, "cmd-ctrl-up", "alt-shift-up"),
+        b!("resize_down", ResizeDown, "cmd-ctrl-down", "alt-shift-down"),
+        b!(
+            "command_palette",
+            CommandPalette,
+            "cmd-shift-p",
+            "ctrl-shift-p"
+        ),
+        b!(
+            "command_palette_alt",
+            CommandPalette,
+            "cmd-shift-p",
+            "ctrl-shift-space"
+        ),
+        b!("quick_open", QuickOpen, "cmd-p", "ctrl-p"),
+        b!("find_in_files", FindInFiles, "cmd-shift-f", "ctrl-shift-f"),
+        b!("go_to_heading", GoToHeading, "cmd-shift-.", "ctrl-shift-."),
+        b!("toggle_sidebar", ToggleSidebar, "cmd-b", "ctrl-b"),
+        b!("toggle_outline", ToggleOutline, "cmd-alt-o", "ctrl-alt-o"),
+        b!("open_settings", OpenSettings, "cmd-,", "ctrl-,"),
+        b!("pick_theme", PickTheme, "cmd-shift-,", "ctrl-shift-,"),
+        b!("pick_theme_alt", PickTheme, "cmd-k cmd-t", "ctrl-k ctrl-t"),
+        b!("zoom_in", ZoomIn, "cmd-=", "ctrl-="),
+        b!("zoom_in_alt", ZoomIn, "cmd-+", "ctrl-+"),
+        b!("zoom_out", ZoomOut, "cmd--", "ctrl--"),
+        b!("zoom_reset", ZoomReset, "cmd-0", "ctrl-0"),
+        b!("toggle_wrap", ToggleWrap, "alt-z", "alt-z"),
+        b!("toggle_full_screen", ToggleFullScreen, "cmd-ctrl-f", "f11"),
+        b!("quit", Quit, "cmd-q", "ctrl-q"),
+        b!("quit_alt", Quit, "cmd-q", "ctrl-shift-q"),
+        b!("minimize", Minimize, "cmd-m", "ctrl-alt-m"),
+        // find (in a document)
+        b!("find", Find, "cmd-f", "ctrl-f", "Document"),
+        b!("replace", Replace, "cmd-alt-f", "ctrl-h", "Document"),
+        b!("find_next", FindNext, "cmd-g", "f3", "Document"),
+        b!(
+            "find_previous",
+            FindPrevious,
+            "cmd-shift-g",
+            "shift-f3",
+            "Document"
+        ),
+        b!("go_to_line", GoToLine, "ctrl-g", "ctrl-g", "Document"),
+        b!("find_next_enter", FindNext, "enter", "enter", "FindBar"),
+        b!(
+            "find_previous_enter",
+            FindPrevious,
+            "shift-enter",
+            "shift-enter",
+            "FindBar"
+        ),
+        b!(
+            "replace_next_enter",
+            ReplaceNext,
+            "enter",
+            "enter",
+            "ReplaceField"
+        ),
+        b!(
+            "replace_all_enter",
+            ReplaceAll,
+            "cmd-enter",
+            "ctrl-alt-enter",
+            "ReplaceField"
+        ),
+        // editor
+        b!("undo", Undo, "cmd-z", "ctrl-z", "Editor"),
+        b!("redo", Redo, "cmd-shift-z", "ctrl-y", "Editor"),
+        b!("redo_alt", Redo, "cmd-y", "ctrl-shift-z", "Editor"),
+        b!("cut", Cut, "cmd-x", "ctrl-x", "Editor"),
+        b!("copy", Copy, "cmd-c", "ctrl-c", "Editor"),
+        b!("paste", Paste, "cmd-v", "ctrl-v", "Editor"),
+        b!("select_all", SelectAll, "cmd-a", "ctrl-a", "Editor"),
+        b!("backspace", Backspace, "backspace", "backspace", "Editor"),
+        b!(
+            "backspace_shift",
+            Backspace,
+            "shift-backspace",
+            "shift-backspace",
+            "Editor"
+        ),
+        b!("delete", Delete, "delete", "delete", "Editor"),
+        b!(
+            "delete_word_left",
+            DeleteWordLeft,
+            "alt-backspace",
+            "ctrl-backspace",
+            "Editor"
+        ),
+        b!(
+            "delete_word_right",
+            DeleteWordRight,
+            "alt-delete",
+            "ctrl-delete",
+            "Editor"
+        ),
+        b!(
+            "delete_to_start",
+            DeleteToStart,
+            "cmd-backspace",
+            "ctrl-shift-backspace",
+            "Editor"
+        ),
+        b!("left", Left, "left", "left", "Editor"),
+        b!("right", Right, "right", "right", "Editor"),
+        b!("up", Up, "up", "up", "Editor"),
+        b!("down", Down, "down", "down", "Editor"),
+        b!(
+            "select_left",
+            SelectLeft,
+            "shift-left",
+            "shift-left",
+            "Editor"
+        ),
+        b!(
+            "select_right",
+            SelectRight,
+            "shift-right",
+            "shift-right",
+            "Editor"
+        ),
+        b!("select_up", SelectUp, "shift-up", "shift-up", "Editor"),
+        b!(
+            "select_down",
+            SelectDown,
+            "shift-down",
+            "shift-down",
+            "Editor"
+        ),
+        b!("word_left", WordLeft, "alt-left", "ctrl-left", "Editor"),
+        b!("word_right", WordRight, "alt-right", "ctrl-right", "Editor"),
+        b!(
+            "select_word_left",
+            SelectWordLeft,
+            "alt-shift-left",
+            "ctrl-shift-left",
+            "Editor"
+        ),
+        b!(
+            "select_word_right",
+            SelectWordRight,
+            "alt-shift-right",
+            "ctrl-shift-right",
+            "Editor"
+        ),
+        b!("home", Home, "cmd-left", "home", "Editor"),
+        b!("end", End, "cmd-right", "end", "Editor"),
+        b!("home_alt", Home, "home", "home", "Editor"),
+        b!("end_alt", End, "end", "end", "Editor"),
+        b!(
+            "select_home",
+            SelectHome,
+            "cmd-shift-left",
+            "shift-home",
+            "Editor"
+        ),
+        b!(
+            "select_end",
+            SelectEnd,
+            "cmd-shift-right",
+            "shift-end",
+            "Editor"
+        ),
+        b!("doc_start", DocStart, "cmd-up", "ctrl-home", "Editor"),
+        b!("doc_end", DocEnd, "cmd-down", "ctrl-end", "Editor"),
+        b!(
+            "select_doc_start",
+            SelectDocStart,
+            "cmd-shift-up",
+            "ctrl-shift-home",
+            "Editor"
+        ),
+        b!(
+            "select_doc_end",
+            SelectDocEnd,
+            "cmd-shift-down",
+            "ctrl-shift-end",
+            "Editor"
+        ),
+        b!("page_up", PageUp, "pageup", "pageup", "Editor"),
+        b!("page_down", PageDown, "pagedown", "pagedown", "Editor"),
+        b!(
+            "select_page_up",
+            SelectPageUp,
+            "shift-pageup",
+            "shift-pageup",
+            "Editor"
+        ),
+        b!(
+            "select_page_down",
+            SelectPageDown,
+            "shift-pagedown",
+            "shift-pagedown",
+            "Editor"
+        ),
+        b!("newline", InsertNewline, "enter", "enter", "Editor"),
+        b!(
+            "newline_shift",
+            InsertNewline,
+            "shift-enter",
+            "shift-enter",
+            "Editor"
+        ),
+        b!("indent", Indent, "tab", "tab", "Editor"),
+        b!("outdent", Outdent, "shift-tab", "shift-tab", "Editor"),
+        b!(
+            "add_cursor_above",
+            AddCursorAbove,
+            "cmd-alt-up",
+            "ctrl-alt-up",
+            "Editor"
+        ),
+        b!(
+            "add_cursor_below",
+            AddCursorBelow,
+            "cmd-alt-down",
+            "ctrl-alt-down",
+            "Editor"
+        ),
+        b!(
+            "select_next_occurrence",
+            SelectNextOccurrence,
+            "cmd-d",
+            "ctrl-d",
+            "Editor"
+        ),
+        b!(
+            "select_all_occurrences",
+            SelectAllOccurrences,
+            "cmd-shift-l",
+            "ctrl-shift-l",
+            "Editor"
+        ),
+        b!("select_line", SelectLine, "cmd-l", "ctrl-l", "Editor"),
+        b!(
+            "delete_line",
+            DeleteLine,
+            "cmd-shift-k",
+            "ctrl-shift-k",
+            "Editor"
+        ),
+        b!("move_line_up", MoveLineUp, "alt-up", "alt-up", "Editor"),
+        b!(
+            "move_line_down",
+            MoveLineDown,
+            "alt-down",
+            "alt-down",
+            "Editor"
+        ),
+        b!(
+            "duplicate_line",
+            DuplicateLine,
+            "alt-shift-down",
+            "alt-shift-down",
+            "Editor"
+        ),
+        b!("toggle_comment", ToggleComment, "cmd-/", "ctrl-/", "Editor"),
+        b!("join_lines", JoinLines, "cmd-j", "ctrl-j", "Editor"),
+        b!("sort_lines", SortLines, "f9", "f9", "Editor"),
+        b!(
+            "upper_case",
+            UpperCase,
+            "cmd-k cmd-u",
+            "ctrl-k ctrl-u",
+            "Editor"
+        ),
+        b!(
+            "lower_case",
+            LowerCase,
+            "cmd-k cmd-shift-u",
+            "ctrl-k ctrl-shift-u",
+            "Editor"
+        ),
+        b!("bold", Bold, "cmd-shift-b", "ctrl-shift-b", "Editor"),
+        b!("italic", Italic, "cmd-i", "ctrl-i", "Editor"),
+        b!("inline_code", InlineCode, "cmd-`", "ctrl-`", "Editor"),
+        b!(
+            "insert_link",
+            InsertLink,
+            "cmd-k cmd-l",
+            "ctrl-k ctrl-l",
+            "Editor"
+        ),
+        b!(
+            "collapse_cursors",
+            CollapseCursors,
+            "escape",
+            "escape",
+            "Editor"
+        ),
+        // overlays and text fields (shared with Orbit)
+        b!("dismiss", Dismiss, "escape", "escape", "Overlay"),
+        b!("confirm", Confirm, "enter", "enter", "Overlay"),
+        b!("select_next", SelectNext, "down", "down", "Overlay"),
+        b!("select_previous", SelectPrevious, "up", "up", "Overlay"),
+        b!("select_next_tab", SelectNext, "tab", "tab", "Palette"),
+        b!(
+            "select_previous_tab",
+            SelectPrevious,
+            "shift-tab",
+            "shift-tab",
+            "Palette"
+        ),
+        b!("focus_next_field", FocusNextField, "tab", "tab", "Dialog"),
+        b!(
+            "focus_previous_field",
+            FocusPreviousField,
+            "shift-tab",
+            "shift-tab",
+            "Dialog"
+        ),
+        b!(
+            "select_next_ctrl",
+            SelectNext,
+            "ctrl-n",
+            "ctrl-n",
+            "Overlay"
+        ),
+        b!(
+            "select_previous_ctrl",
+            SelectPrevious,
+            "ctrl-p",
+            "ctrl-p",
+            "Overlay"
+        ),
+        b!(
+            "input_backspace",
+            Backspace,
+            "backspace",
+            "backspace",
+            "TextInput"
+        ),
+        b!("input_delete", Delete, "delete", "delete", "TextInput"),
+        b!(
+            "input_delete_word",
+            DeleteWordLeft,
+            "alt-backspace",
+            "ctrl-backspace",
+            "TextInput"
+        ),
+        b!(
+            "input_delete_start",
+            DeleteToStart,
+            "cmd-backspace",
+            "ctrl-shift-backspace",
+            "TextInput"
+        ),
+        b!("input_left", Left, "left", "left", "TextInput"),
+        b!("input_right", Right, "right", "right", "TextInput"),
+        b!(
+            "input_word_left",
+            WordLeft,
+            "alt-left",
+            "ctrl-left",
+            "TextInput"
+        ),
+        b!(
+            "input_word_right",
+            WordRight,
+            "alt-right",
+            "ctrl-right",
+            "TextInput"
+        ),
+        b!(
+            "input_select_left",
+            SelectLeft,
+            "shift-left",
+            "shift-left",
+            "TextInput"
+        ),
+        b!(
+            "input_select_right",
+            SelectRight,
+            "shift-right",
+            "shift-right",
+            "TextInput"
+        ),
+        b!("input_home", Home, "cmd-left", "home", "TextInput"),
+        b!("input_end", End, "cmd-right", "end", "TextInput"),
+        b!(
+            "input_select_all",
+            SelectAll,
+            "cmd-a",
+            "ctrl-a",
+            "TextInput"
+        ),
+        b!("input_copy", Copy, "cmd-c", "ctrl-c", "TextInput"),
+        b!("input_paste", Paste, "cmd-v", "ctrl-v", "TextInput"),
+        // rendered views: copy a selection
+        b!("render_copy", Copy, "cmd-c", "ctrl-c", "Rendered"),
+        b!(
+            "render_select_all",
+            SelectAll,
+            "cmd-a",
+            "ctrl-a",
+            "Rendered"
+        ),
+    ]
+}
+
+pub fn bind_keys(cx: &mut App, overrides: &BTreeMap<String, String>) {
+    univrs_ui::keys::bind(cx, &defaults(), overrides);
+}
+
+/// Shortcut label for a named binding, respecting overrides.
+pub fn shortcut_for(name: &str, overrides: &BTreeMap<String, String>) -> Option<String> {
+    univrs_ui::keys::shortcut_for(&defaults(), name, overrides)
+}

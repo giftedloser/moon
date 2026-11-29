@@ -1,0 +1,48 @@
+[package]
+name = "moon"
+version = "0.4.2"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Moon: Markdown, HTML and text. Part of Univrs."
+
+[[bin]]
+name = "moon-app"
+path = "src/main.rs"
+
+[dependencies]
+gpui.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+dirs.workspace = true
+log.workspace = true
+univrs-core = { path = "../../../kit/core" }
+univrs-ui = { path = "../../../kit/ui" }
+moon-text = { path = "../text" }
+pulldown-cmark = "0.13.6"
+tree-sitter = "0.27.2"
+tree-sitter-md = { version = "0.5.4", features = ["parser"] }
+tree-sitter-html = "0.23.2"
+tree-sitter-css = "0.25.0"
+tree-sitter-javascript = "0.25.0"
+streaming-iterator = "0.1.9"
+notify = "8.2.2"
+futures = "0.3"
+getrandom = "0.3"
+regex = "1.13.2"
+unicode-segmentation = "1.13.3"
+raw-window-handle = "0.6"
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+wry = "0.57.3"
+hmac = "0.13.0"
+sha2 = "0.11.1"
+
+[target.'cfg(windows)'.dependencies]
+# The same version wry uses, so it's built once.
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

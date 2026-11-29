@@ -1,0 +1,190 @@
+<p align="center"><img src="apps/moon/assets/icon/moon-1024.png" width="112" alt=""></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/moon/assets/brand/wordmark-dark.png">
+    <img src="apps/moon/assets/brand/wordmark-light.png" width="221" alt="Moon">
+  </picture>
+</p>
+
+<p align="center">A plain-text editor with Markdown and HTML previews, from Loser Labs.</p>
+
+<p align="center"><img src="apps/moon/assets/screenshots/markdown-split.png" alt="Moon with Markdown source and its preview side by side"></p>
+
+> **Alpha.** Moon is part of Univrs, with [Orbit](https://github.com/giftedloser/orbit) and [Reach](https://github.com/giftedloser/reach).
+
+Moon opens your documents the way Orbit opens a shell: as cards floating over
+the theme's own picture. Write in the code view, read in the rendered one, or
+keep both side by side and watch them scroll together. HTML renders in your
+system's real browser engine, relative stylesheets, images and scripts
+included. Everything else is one keystroke away and gone again once you've
+used it.
+
+**New here?** Open the command palette (Ctrl+Shift+P / ⌘⇧P) and pick **Take the
+tour**: a short guided run on a made-up document, in a tab of its own.
+
+## Why Moon
+
+- **Code, render, or both.** Ctrl+E flips between them; Ctrl+\\ splits them,
+  and the two halves scroll together.
+- **Real HTML.** Pages render in WebView2 (Windows) or WKWebView (macOS), served
+  from the document's own folder so relative assets just work. Unsaved edits
+  render as you type. A page with no colours of its own takes the theme's,
+  so it sits in its card like the rest of Moon; a page that sets any colour is
+  shown exactly as written.
+- **Native Markdown.** Headings, tables, task lists you can tick, footnotes,
+  front matter and highlighted code, drawn by Moon itself: the backdrop shows
+  through, and nothing runs at idle.
+- **An editor that keeps up.** Any number of cursors, soft wrap, a minimap,
+  bracket matching, find and replace with regex, and tree-sitter colour that
+  follows your theme. A 30 MB file edits like a short one.
+- **Pick up where you left off.** Moon restores open tabs and drafts when you
+  reopen the app. Edited files retain their unsaved changes in Moon's recovery
+  storage until you choose to save them.
+- **Scratchpad.** Open it from the command palette to jot something down or
+  paste text into a reusable draft.
+- **The Univrs look.** The same controls and halftone rendering as Orbit and Reach. Moon starts
+  in its own neutral dark theme. Moon Light gives it a near-white counterpart.
+- **Private.** No account, no telemetry. Moon never touches the network; only an
+  HTML page you open can, the way it would in a browser.
+
+<p align="center"><img src="apps/moon/assets/screenshots/markdown-render.png" alt="Moon: the sidebar with pins and folders, a rendered Markdown page, and the outline"></p>
+
+## Everything it does
+
+**Documents.** `.md`, `.markdown`, `.html`, `.htm` and `.txt`. Files keep their
+encoding (UTF-8, UTF-8 with BOM, UTF-16, Windows-1252) and line endings byte for
+byte. Saves are atomic, and saving over a file that changed on disk asks first.
+Open files are watched: a clean one reloads in place, an edited one is flagged.
+
+**Scratchpad.** Open Scratchpad from the welcome screen or command palette and
+paste or type as in a text file. Moon keeps it in its private recovery folder.
+Use Save when you want a separate text file.
+
+**Close and resume.** Moon reopens your tabs, split panes, window and unsaved work.
+Closing Moon keeps a recovery copy. Your files change when you choose Save,
+or when you explicitly turn on autosave.
+
+**The sidebar** (Ctrl+B). Pinned (drag to reorder), In Progress, Recent (in the
+order you used them) and your folders, for documents or for text.
+Removing anything only removes it from the sidebar.
+
+**The palette** (Ctrl+Shift+P). Every command, every document, every theme
+(previewed live as you move), and the current document's headings. Ctrl+P jumps
+straight to documents; Ctrl+G to a line.
+
+**Find, everywhere.** Ctrl+F finds in the code, in the rendered page (every match
+highlighted) and inside an HTML page. Ctrl+Shift+F searches every document in
+your folders and open tabs, unsaved edits included, with case, whole-word and
+regex options. A result selects the exact match in the source. Ctrl+H opens
+Replace in the editor, including from a preview. OneDrive files that aren't
+on this machine stay offline.
+
+**Line tools.** Sort (in natural order: 2 before 10), remove duplicates,
+reverse, join, trim trailing whitespace, and upper, lower or title case. Each
+is one undo step, on the selected lines or the whole document.
+
+**Spell check** in Markdown and text, code and rendered page alike, with
+Windows' own checker: your language, and your Windows dictionary. Code,
+links, tags, fenced blocks, acronyms and words with digits are left alone.
+Right-click a word for suggestions, Add to dictionary or Ignore. Off in
+Settings, Editor.
+
+**Right-click** the code or the rendered page for the clipboard, find,
+Markdown marks, the line tools, export and print.
+
+**File format.** Switch line endings (LF or CRLF) from the palette or the
+status bar, or save as UTF-8.
+
+**Save automatically** is a setting (Settings, Documents), off by default. It
+writes files a second after you stop typing, never one that changed on disk.
+
+**Drop** files or folders on the window to open them.
+
+**The outline** (Ctrl+Alt+O). Every heading of a Markdown or HTML document, the
+one you're reading marked.
+
+**Side by side.** Split right or down starts a new document alongside the
+current one. **Show the previous document beside** compares two existing
+documents. At narrow widths the panes stack and return to their requested
+direction as the window widens.
+
+**Export and print.** Any document exports as one standalone HTML page in the
+current theme's colours. HTML prints (and saves PDFs) from its own engine.
+
+<p align="center"><img src="apps/moon/assets/screenshots/html-split.png" alt="An HTML page in split view: highlighted source beside the live page with its stylesheet, image and script"></p>
+
+## Keys
+
+| | Windows / Linux | macOS |
+|---|---|---|
+| Code ↔ render | Ctrl+E | ⌘E |
+| Split code and render | Ctrl+\\ | ⌘\\ |
+| Command palette | Ctrl+Shift+P | ⌘⇧P |
+| Open a document by name | Ctrl+P | ⌘P |
+| Sidebar | Ctrl+B | ⌘B |
+| Outline | Ctrl+Alt+O | ⌘⌥O |
+| New text file / new Markdown | Ctrl+N / Ctrl+Alt+N | ⌘N / ⌘⌥N |
+| Open file / folder | Ctrl+O / Ctrl+Shift+O | ⌘O / ⌘⇧O |
+| Save / save as | Ctrl+S / Ctrl+Shift+S | ⌘S / ⌘⇧S |
+| Find / replace | Ctrl+F / Ctrl+H | ⌘F / ⌘⌥F |
+| Find in files | Ctrl+Shift+F | ⌘⇧F |
+| Sort lines / join lines | F9 / Ctrl+J | F9 / ⌘J |
+| Upper / lower case | Ctrl+K Ctrl+U / Ctrl+K Ctrl+Shift+U | ⌘K ⌘U / ⌘K ⌘⇧U |
+| Next match | F3 or Enter | ⌘G |
+| Add the next occurrence | Ctrl+D | ⌘D |
+| Cursor above / below | Ctrl+Alt+↑ / ↓ | ⌘⌥↑ / ↓ |
+| Move line | Alt+↑ / ↓ | ⌥↑ / ↓ |
+| Settings / themes | Ctrl+, / Ctrl+Shift+, | ⌘, / ⌘⇧, |
+| Split (again for a grid: right, then down, then right) | Ctrl+Shift+D | ⌘D |
+| Split right / down | Ctrl+Alt+Shift+D / Ctrl+Alt+D | ⌘⌥D / ⌘⇧D |
+| Move between panes | Alt+arrows, or Ctrl+Alt+] / [ | ⌘⌥arrows, or ⌘] / [ |
+| Resize a pane | Alt+Shift+arrows (or drag a divider) | ⌘⌃arrows |
+
+The window keys (splits, panes, tabs, themes, settings, zoom, full screen) are
+Orbit's, so the two apps agree, and panes behave as Orbit's do: each split
+opens a new document in a new pane, the grid comes back with the session, and
+Ctrl+Shift+W closes a pane (its tab stays open). Inside a document Alt+Up,
+Alt+Down and Alt+Shift+Down keep moving and duplicating lines, as editors do;
+Ctrl+Alt+] and [ move between panes from anywhere. Editing keys stay the usual editor ones (Ctrl+C,
+Ctrl+V, Ctrl+F, Ctrl+W): Orbit adds Shift to those only because a shell needs
+the plain Ctrl keys.
+
+Every key can be changed in Settings, Keys (click a shortcut, press the new
+keys) or in `settings.toml` under `[keybindings]`, by name. Changes reach HTML
+pages too.
+
+## A picture behind every theme
+
+Moon and Moon Light pair neutral dark and light surfaces with a lunar teal
+accent and a cratered crescent in the family's halftone style. Every built-in
+theme is here too, and **Import…** in Settings → Themes adds Ghostty, iTerm2 and
+Alacritty schemes, including their code colours, to Moon's own themes folder.
+
+<p align="center"><img src="apps/moon/assets/screenshots/markdown-code-light.png" width="49%" alt="Markdown source in Moon Light"> <img src="apps/moon/assets/screenshots/text-reading.png" width="49%" alt="A text file's reading view in Moon Light"></p>
+
+## Building from source
+
+```sh
+cargo build --release -p moon
+target/release/moon-app            # or: moon-app path/to/notes.md
+```
+
+What ships is the `dist` profile (release with whole-program LTO: a little
+smaller, faster frames, slower to build). The Windows installer (Inno Setup 6),
+with file associations for every type Moon opens, packs it:
+
+```sh
+scripts\package.ps1 -Apps moon
+```
+
+Moon keeps its settings, library and unsaved work in `%APPDATA%\Moon`
+(Windows) or `~/.config/moon`.
+
+## Under the hood
+
+| | |
+|---|---|
+| [`moon-text`](apps/moon/text) | The text engine: rope buffer, multi-cursor edits, undo that groups typing, search, soft-wrap layout and byte-exact encodings. No UI. Checked by differential and invariant fuzz suites. |
+| [`univrs-ui`](kit/ui) | The shared interface kit, used by Orbit, Moon and Reach: palette, controls, icons, text input, menus, dialogs, loaders and the dithered backdrops. |
+| [`moon`](apps/moon/app) | The app: the editor element, tree-sitter highlighting, native Markdown rendering, the HTML engine host, the library and the window. |
