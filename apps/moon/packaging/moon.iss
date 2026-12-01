@@ -19,6 +19,9 @@
 #ifndef SourceExe
   #define SourceExe "..\..\..\target\dist\moon-app.exe"
 #endif
+#ifndef Notices
+  #error Third-party notices missing: build the installer with scripts\package.ps1, which generates them.
+#endif
 #define AppName "Moon"
 #define AppExe "Moon.exe"
 #define ProgId "Moon.Document"
@@ -29,7 +32,7 @@ AppId={{6F4B1D2E-9C3A-4E57-8B21-0D7E5A9C3F10}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher=LoserLabs LLC
+AppPublisher=Marshall Jarvis (giftedloser)
 AppPublisherURL=https://github.com/giftedloser/moon
 AppSupportURL=https://github.com/giftedloser/moon/issues
 VersionInfoVersion={#AppVersion}
@@ -74,6 +77,8 @@ Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:Gro
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
+Source: "{#Notices}"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.txt"; Flags: ignoreversion
+Source: "..\..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "dev.loserlabs.Moon"

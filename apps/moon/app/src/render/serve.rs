@@ -6,6 +6,13 @@
 //! render) and any other file from inside the document's folder, never
 //! from above it: paths are made canonical and checked before reading,
 //! so `..` and links can't step out. Nothing else on disk is reachable.
+//!
+//! Every page (the document, and any HTML or SVG beside it) is served
+//! sandboxed: `Content-Security-Policy: sandbox allow-scripts` gives it an
+//! opaque origin, so its scripts can't read the files beside it, not an
+//! image drawn on a canvas, not a page loaded in a frame. Network requests
+//! from scripts are refused too (`connect-src 'none'`) unless you allow
+//! them for that document.
 
 use std::{
     borrow::Cow,
@@ -21,6 +28,8 @@ struct Site {
     /// The document's file name, served from `html` below.
     name: String,
     html: Arc<str>,
+    /// The document's scripts may make network requests.
+    allow_network: bool,
 }
 
 fn sites() -> &'static Mutex<HashMap<String, Site>> {
@@ -39,7 +48,13 @@ pub fn origin() -> &'static str {
 }
 
 /// Publish (or update) a document; returns its URL.
-pub fn publish(token: &str, folder: Option<&Path>, name: &str, html: Arc<str>) -> String {
+pub fn publish(
+    token: &str,
+    folder: Option<&Path>,
+    name: &str,
+    html: Arc<str>,
+    allow_network: bool,
+) -> String {
     let folder = folder.and_then(|f| crate::files::canonical(f).ok());
     let name = if name.is_empty() {
         "index.html".into()
@@ -48,7 +63,15 @@ pub fn publish(token: &str, folder: Option<&Path>, name: &str, html: Arc<str>) -
     };
     let url = format!("{}/doc/{token}/{}", origin(), encode(&name));
     if let Ok(mut s) = sites().lock() {
-        s.insert(token.to_string(), Site { folder, name, html });
+        s.insert(
+            token.to_string(),
+            Site {
+                folder,
+                name,
+                html,
+                allow_network,
+            },
+        );
     }
     url
 }
@@ -107,15 +130,48 @@ pub fn dest_allowed(dest: Option<&str>) -> bool {
     }
 }
 
+/// The policy every page is served with: no origin of its own (so it can't
+/// read the files beside it), and no network for its scripts unless the
+/// document allows it.
+pub fn page_policy(allow_network: bool) -> &'static str {
+    if allow_network {
+        "sandbox allow-scripts"
+    } else {
+        "sandbox allow-scripts; connect-src 'none'"
+    }
+}
+
+/// What to send back for one request.
+#[derive(Debug)]
+pub struct Reply {
+    pub status: u16,
+    pub mime: &'static str,
+    pub body: Cow<'static, [u8]>,
+    /// `Content-Security-Policy`, for pages (HTML and SVG).
+    pub policy: Option<&'static str>,
+    /// `Access-Control-Allow-Origin: *`. A sandboxed page has no origin,
+    /// so the engine fetches module scripts and fonts with CORS; only those
+    /// get it, never images or pages, which would make them readable again.
+    pub cors: bool,
+}
+
+impl Reply {
+    fn not_found() -> Reply {
+        Reply {
+            status: 404,
+            mime: "text/plain",
+            body: Cow::Borrowed(&b"Not found"[..]),
+            policy: None,
+            cors: false,
+        }
+    }
+}
+
 /// Answer a request path (`/doc/<token>/<file>`) for the view that owns
-/// `owner`: (status, mime, body). Another view's token is refused, and so
-/// is a script's own fetch of anything but the page.
-pub fn respond(
-    owner: &str,
-    path: &str,
-    dest: Option<&str>,
-) -> (u16, &'static str, Cow<'static, [u8]>) {
-    let not_found = (404, "text/plain", Cow::Borrowed(&b"Not found"[..]));
+/// `owner`. Another view's token is refused, and so is a script's own
+/// fetch of anything but the page (where the engine says which it is).
+pub fn respond(owner: &str, path: &str, dest: Option<&str>) -> Reply {
+    let not_found = Reply::not_found();
     let path = path.split(['?', '#']).next().unwrap_or("");
     let Some(rest) = path.strip_prefix("/doc/") else {
         return not_found;
@@ -134,12 +190,15 @@ pub fn respond(
         return not_found;
     };
     let file = decode(file);
+    let policy = page_policy(site.allow_network);
     if file == site.name || file.is_empty() {
-        return (
-            200,
-            "text/html; charset=utf-8",
-            Cow::Owned(site.html.as_bytes().to_vec()),
-        );
+        return Reply {
+            status: 200,
+            mime: "text/html; charset=utf-8",
+            body: Cow::Owned(site.html.as_bytes().to_vec()),
+            policy: Some(policy),
+            cors: false,
+        };
     }
     if !dest_allowed(dest) {
         return not_found;
@@ -153,9 +212,25 @@ pub fn respond(
         return not_found;
     }
     match read_inside(&folder, &file) {
-        Some(bytes) => (200, mime, Cow::Owned(bytes)),
+        Some(bytes) => Reply {
+            status: 200,
+            mime,
+            body: Cow::Owned(bytes),
+            policy: is_page(mime).then_some(policy),
+            cors: needs_cors(mime),
+        },
         None => not_found,
     }
+}
+
+/// Types that can run scripts when loaded as a page or in a frame.
+fn is_page(mime: &str) -> bool {
+    mime.starts_with("text/html") || mime == "image/svg+xml"
+}
+
+/// Types a sandboxed page can only load with CORS: module scripts and fonts.
+fn needs_cors(mime: &str) -> bool {
+    mime.starts_with("text/javascript") || mime.starts_with("font/")
 }
 
 /// Read `rel` under `folder`, refusing anything that resolves outside it.
@@ -238,6 +313,11 @@ pub fn decode(s: &str) -> String {
 mod tests {
     use super::*;
 
+    fn get(owner: &str, path: &str, dest: Option<&str>) -> (u16, &'static str, Vec<u8>) {
+        let r = respond(owner, path, dest);
+        (r.status, r.mime, r.body.into_owned())
+    }
+
     #[test]
     fn serves_live_html_and_only_files_inside() {
         let dir = std::env::temp_dir().join(format!("moon-serve-{}", std::process::id()));
@@ -246,29 +326,99 @@ mod tests {
         std::fs::write(dir.join("site").join("css").join("a b.css"), "p{}").unwrap();
         std::fs::write(dir.join("secret.txt"), "no").unwrap();
         let site = dir.join("site");
-        let url = publish("t1", Some(&site), "page one.html", "<p>live</p>".into());
-        assert!(url.ends_with("/doc/t1/page%20one.html"));
-        let (s, m, b) = respond("t1", "/doc/t1/page%20one.html", None);
-        assert_eq!(
-            (s, m, &*b),
-            (200, "text/html; charset=utf-8", &b"<p>live</p>"[..])
+        let url = publish(
+            "t1",
+            Some(&site),
+            "page one.html",
+            "<p>live</p>".into(),
+            false,
         );
-        let (s, m, b) = respond("t1", "/doc/t1/css/a%20b.css?v=2", Some("style"));
-        assert_eq!((s, m, &*b), (200, "text/css; charset=utf-8", &b"p{}"[..]));
-        assert_eq!(respond("t1", "/doc/t1/../secret.txt", None).0, 404);
-        assert_eq!(respond("t1", "/doc/t1/%2e%2e/secret.txt", None).0, 404);
-        std::fs::write(site.join("keys.env"), "x").unwrap();
-        assert_eq!(respond("t1", "/doc/t1/keys.env", None).0, 404);
-        // A script's fetch can't read files beside the page.
-        assert_eq!(respond("t1", "/doc/t1/css/a%20b.css", Some("empty")).0, 404);
+        assert!(url.ends_with("/doc/t1/page%20one.html"));
         assert_eq!(
-            respond("t1", "/doc/t1/%5C%5Chost%5Cshare%5Ca.css", Some("style")).0,
+            get("t1", "/doc/t1/page%20one.html", None),
+            (200, "text/html; charset=utf-8", b"<p>live</p>".to_vec())
+        );
+        assert_eq!(
+            get("t1", "/doc/t1/css/a%20b.css?v=2", Some("style")),
+            (200, "text/css; charset=utf-8", b"p{}".to_vec())
+        );
+        assert_eq!(get("t1", "/doc/t1/../secret.txt", None).0, 404);
+        assert_eq!(get("t1", "/doc/t1/%2e%2e/secret.txt", None).0, 404);
+        std::fs::write(site.join("keys.env"), "x").unwrap();
+        assert_eq!(get("t1", "/doc/t1/keys.env", None).0, 404);
+        // A script's fetch can't read files beside the page.
+        assert_eq!(get("t1", "/doc/t1/css/a%20b.css", Some("empty")).0, 404);
+        assert_eq!(
+            get("t1", "/doc/t1/%5C%5Chost%5Cshare%5Ca.css", Some("style")).0,
             404
         );
-        assert_eq!(respond("other", "/doc/t1/page%20one.html", None).0, 404);
-        assert_eq!(respond("nope", "/doc/nope/x.css", None).0, 404);
+        assert_eq!(get("other", "/doc/t1/page%20one.html", None).0, 404);
+        assert_eq!(get("nope", "/doc/nope/x.css", None).0, 404);
         unpublish("t1");
-        assert_eq!(respond("t1", "/doc/t1/page%20one.html", None).0, 404);
+        assert_eq!(get("t1", "/doc/t1/page%20one.html", None).0, 404);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The test page in `apps/moon/app/tests/preview-isolation` as Moon
+    /// serves it: every page sandboxed with no network, the image and the
+    /// page beside it without CORS (so a sandboxed script can't read them),
+    /// and nothing but scripts and fonts given CORS.
+    #[test]
+    fn pages_are_sandboxed_and_siblings_stay_unreadable() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("preview-isolation");
+        let html = std::fs::read_to_string(folder.join("index.html")).unwrap();
+        publish("iso", Some(&folder), "index.html", html.into(), false);
+        let page = respond("iso", "/doc/iso/index.html", None);
+        assert_eq!(page.status, 200);
+        assert_eq!(
+            page.policy,
+            Some("sandbox allow-scripts; connect-src 'none'")
+        );
+        assert!(!page.cors);
+        let image = respond("iso", "/doc/iso/sibling.png", Some("image"));
+        assert_eq!((image.status, image.mime), (200, "image/png"));
+        assert!(!image.cors && image.policy.is_none());
+        let sibling = respond("iso", "/doc/iso/sibling.html", Some("iframe"));
+        assert_eq!(sibling.status, 200);
+        assert!(!sibling.cors);
+        // Loaded on its own, the page beside it is sandboxed too.
+        assert_eq!(sibling.policy, page.policy);
+        let script = respond("iso", "/doc/iso/module.js", Some("script"));
+        assert_eq!(script.status, 200);
+        assert!(script.cors && script.policy.is_none());
+
+        // "Allow network" drops only the network rule.
+        let html = std::fs::read_to_string(folder.join("index.html")).unwrap();
+        publish("iso", Some(&folder), "index.html", html.into(), true);
+        assert_eq!(
+            respond("iso", "/doc/iso/index.html", None).policy,
+            Some("sandbox allow-scripts")
+        );
+        assert_eq!(
+            respond("iso", "/doc/iso/sibling.html", None).policy,
+            Some("sandbox allow-scripts")
+        );
+        unpublish("iso");
+    }
+
+    #[test]
+    fn only_scripts_and_fonts_get_cors() {
+        for (file, cors, page) in [
+            ("a.js", true, false),
+            ("a.mjs", true, false),
+            ("a.woff2", true, false),
+            ("a.ttf", true, false),
+            ("a.png", false, false),
+            ("a.svg", false, true),
+            ("a.html", false, true),
+            ("a.css", false, false),
+            ("a.mp4", false, false),
+        ] {
+            let mime = mime_for(file);
+            assert_eq!(needs_cors(mime), cors, "{file}");
+            assert_eq!(is_page(mime), page, "{file}");
+        }
     }
 }

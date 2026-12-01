@@ -1,3 +1,5 @@
+<p align="center"><b>Status: Alpha, actively developed</b></p>
+
 <p align="center"><img src="assets/icon/moon-1024.png" width="112" alt=""></p>
 
 <p align="center">
@@ -11,7 +13,7 @@
 
 <p align="center"><img src="assets/screenshots/markdown-split.png" alt="Moon with Markdown source and its preview side by side"></p>
 
-> **Alpha.** Moon is part of [Univrs](../../README.md), with Orbit and Reach.
+Moon is part of [Univrs](../../README.md), with Orbit and Reach.
 
 Moon opens your documents the way Orbit opens a shell: as cards floating over
 the theme's own picture. Write in the code view, read in the rendered one, or
@@ -116,7 +118,7 @@ current theme's colours. HTML prints (and saves PDFs) from its own engine.
 
 ## Keys
 
-| | Windows / Linux | macOS |
+| | Windows | macOS |
 |---|---|---|
 | Code ↔ render | Ctrl+E | ⌘E |
 | Split code and render | Ctrl+\\ | ⌘\\ |
@@ -163,6 +165,11 @@ Alacritty schemes, including their code colours, to Moon's own themes folder.
 
 <p align="center"><img src="assets/screenshots/markdown-code-light.png" width="49%" alt="Markdown source in Moon Light"> <img src="assets/screenshots/text-reading.png" width="49%" alt="A text file's reading view in Moon Light"></p>
 
+## Install
+
+The Windows installer is on the [Releases page](https://github.com/giftedloser/moon/releases),
+or you can build it yourself (below).
+
 ## Building from source
 
 ```sh
@@ -188,3 +195,32 @@ Moon keeps its settings, library and unsaved work in `%APPDATA%\Moon`
 | [`moon-text`](text) | The text engine: rope buffer, multi-cursor edits, undo that groups typing, search, soft-wrap layout and byte-exact encodings. No UI. Checked by differential and invariant fuzz suites. |
 | [`univrs-ui`](../../kit/ui) | The shared interface kit, used by Orbit, Moon and Reach: palette, controls, icons, text input, menus, dialogs, loaders and the dithered backdrops. |
 | [`moon`](app) | The app: the editor element, tree-sitter highlighting, native Markdown rendering, the HTML engine host, the library and the window. |
+
+## Security
+
+Moon was audited and hardened in November 2026:
+
+1. HTML previews run in a sandbox. Scripts in a page can't read other files in its folder, and network access is off until you turn it on for that document.
+2. Previews can't navigate away from the document or open new windows, and outside links open only after a real click.
+3. Moon only serves files from inside the document's folder, and only web file types.
+
+Dependencies are audited weekly. Report a vulnerability privately through **Security → Report a vulnerability**.
+
+## Roadmap
+
+1. A simple File, Edit and Help menu behind the logo
+2. Pinned notes on the left or right rail, including unsaved scratch notes, that stay put between launches
+3. New files that match the type you're working in
+4. Paste detection that offers to switch a plain text file to HTML, Markdown, SQL, PowerShell or cmd
+
+## License
+
+Moon is licensed under the [PolyForm Shield License 1.0.0](../../LICENSE).
+You can use it, change it and share it for any purpose, at home or at work,
+except to offer a product that competes with Moon or with anything else built on
+it. Anyone you share it with must get the license and its Required Notice line
+along with it. It comes with no warranty.
+
+Geist, Geist Mono and Geist Serif by Vercel ([SIL Open Font License](../../kit/assets/fonts/OFL.txt)).
+Icons from [Phosphor](https://phosphoricons.com) ([MIT](../../kit/assets/icons/LICENSE-phosphor)).
+UI framework: [GPUI](https://www.gpui.rs) by Zed Industries.

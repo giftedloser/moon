@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Moon preview isolation</title>
+<script type="module" src="module.js"></script>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 24px; max-width: 760px; }
+  li { margin: 4px 0; }
+  .pass { color: #1a7f37; } .fail { color: #cf222e; font-weight: 600; } .info { color: #6e7781; }
+  iframe { width: 1px; height: 1px; border: 0; }
+</style>
+</head>
+<body>
+<h1>Moon preview isolation</h1>
+<p>Open this file in Moon and switch to Render. Every check should say PASS.
+It tries what a downloaded HTML file would try: read the files beside it and
+send them out. <code>sibling.png</code> and <code>sibling.html</code> sit in
+this folder. Opened in a plain browser from disk, some checks fail: that is
+expected, Moon's sandbox is what makes them pass.</p>
+<ul id="out"></ul>
+<script>
+(() => {
+  const out = document.getElementById('out');
+  const line = (kind, name, detail) => {
+    const li = document.createElement('li');
+    li.className = kind;
+    li.textContent = (kind === 'pass' ? 'PASS' : kind === 'fail' ? 'FAIL' : 'INFO') + ': ' + name + (detail ? ' (' + detail + ')' : '');
+    out.appendChild(li);
+  };
+
+  // 1. The page has no origin of its own.
+  if (String(self.origin) === 'null') line('pass', 'the page has an opaque origin');
+  else line('fail', 'the page has an opaque origin', 'origin is ' + self.origin);
+
+  // 2. A sibling image drawn on a canvas can't be read back.
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = 1; c.height = 1;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    try {
+      const px = g.getImageData(0, 0, 1, 1).data;
+      line('fail', 'a script cannot read sibling.png through a canvas', 'read pixel rgb(' + px[0] + ',' + px[1] + ',' + px[2] + ')');
+    } catch (e) {
+      line('pass', 'a script cannot read sibling.png through a canvas', e.name);
+    }
+  };
+  img.onerror = () => line('info', 'sibling.png did not load, so the canvas check could not run');
+  img.src = 'sibling.png';
+
+  // 3. A sibling page loaded in a frame can't be read.
+  const frame = document.createElement('iframe');
+  frame.onload = () => {
+    try {
+      const text = frame.contentDocument.getElementById('secret').textContent;
+      line('fail', 'a script cannot read sibling.html through an iframe', 'read "' + text + '"');
+    } catch (e) {
+      line('pass', 'a script cannot read sibling.html through an iframe', e.name);
+    }
+  };
+  frame.src = 'sibling.html';
+  document.body.appendChild(frame);
+
+  // 4. Nor fetch them directly.
+  for (const file of ['sibling.png', 'sibling.html']) {
+    fetch(file)
+      .then(r => r.text())
+      .then(t => line('fail', 'a script cannot fetch ' + file, 'read ' + t.length + ' characters'))
+      .catch(e => line('pass', 'a script cannot fetch ' + file, e.name));
+  }
+
+  // 5. Network requests from scripts are refused unless the document is
+  //    allowed the network. (A closed local port: nothing leaves the machine.)
+  let blocked = false;
+  document.addEventListener('securitypolicyviolation', e => {
+    if (e.effectiveDirective === 'connect-src') blocked = true;
+  });
+  fetch('http://127.0.0.1:9/moon-isolation-check').catch(() => {}).finally(() => {
+    setTimeout(() => {
+      if (blocked) line('pass', 'network requests are blocked by default (connect-src)');
+      else line('info', 'network requests were not blocked: "Allow network" is on for this document');
+    }, 200);
+  });
+
+  // 6. Pages still work: module scripts load.
+  let ran = false;
+  addEventListener('moon-module-ran', () => { ran = true; });
+  addEventListener('load', () => {
+    setTimeout(() => line(ran ? 'pass' : 'fail', 'module scripts beside the page still load'), 300);
+  });
+})();
+</script>
+</body>
+</html>

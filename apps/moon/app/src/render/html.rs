@@ -8,6 +8,10 @@
 //! or its scroll position (for the split view). Anything else is dropped.
 //! Links to the web open in your browser; dialogs and the engine's own
 //! find bar are switched off.
+//!
+//! Pages are served sandboxed (see `serve`): no origin of their own, so a
+//! page's scripts can't read the files beside it, and no network for those
+//! scripts until you allow it for that document from the band above it.
 
 use super::serve;
 use crate::{
@@ -65,8 +69,11 @@ enum Msg {
     Loaded,
     /// How many times the find bar's text is in the page.
     Found(usize),
-    Scroll(f32),
+    /// The page scrolled: the fraction of its height, and the pixel offset.
+    Scroll(f32, Option<f64>),
     External(String),
+    /// A script's network request was refused (`connect-src`).
+    Blocked,
 }
 
 pub struct HtmlView {
@@ -84,6 +91,14 @@ pub struct HtmlView {
     reload: Option<Task<()>>,
     scroll_fraction: f32,
     restore_scroll: Option<f32>,
+    /// Where the page was scrolled, in pixels, and where to put it back
+    /// after a live reload. (A sandboxed page has no storage of its own.)
+    scroll_y: f64,
+    restore_y: Option<f64>,
+    /// This document's scripts may use the network (off until you allow it).
+    allow_network: bool,
+    /// The page tried to reach the network and was refused.
+    net_blocked: bool,
     tx: mpsc::UnboundedSender<Msg>,
     rx: Option<mpsc::UnboundedReceiver<Msg>>,
     /// The key list the page has, to send a new one when the keymap changes,
@@ -356,14 +371,16 @@ const BRIDGE: &str = r#"(() => {
     raf = requestAnimationFrame(() => {
       raf = 0;
       const max = document.documentElement.scrollHeight - innerHeight;
-      post('{"scroll":' + (max > 0 ? scrollY / max : 0) + '}');
+      post('{"scroll":' + (max > 0 ? scrollY / max : 0) + ',"y":' + scrollY + '}');
     });
   }, { passive: true });
-  addEventListener('load', () => {
-    const y = sessionStorage.getItem('moon-y');
-    if (y !== null) { scrollTo(0, +y); sessionStorage.removeItem('moon-y'); }
-    post('{"loaded":"' + NONCE + '"}');
-  });
+  // The page is sandboxed with no network unless allowed: say when a
+  // script's request was refused, so Moon can offer to allow it.
+  document.addEventListener('securitypolicyviolation', (e) => {
+    if (e.effectiveDirective === 'connect-src') post('{"blocked":"' + NONCE + '"}');
+  }, true);
+  // Moon puts the scroll back after a reload (the page has no storage).
+  addEventListener('load', () => post('{"loaded":"' + NONCE + '"}'));
 })();"#;
 
 impl HtmlView {
@@ -387,6 +404,10 @@ impl HtmlView {
             creating: false,
             scroll_fraction: 0.0,
             restore_scroll: None,
+            scroll_y: 0.0,
+            restore_y: None,
+            allow_network: false,
+            net_blocked: false,
             focus: cx.focus_handle(),
             reload: None,
             tx,
@@ -408,6 +429,7 @@ impl HtmlView {
             doc.folder(),
             &name,
             Arc::from(&*doc.text.text()),
+            self.allow_network,
         )
     }
 
@@ -421,14 +443,26 @@ impl HtmlView {
                 if this.doc.read(cx).text.version() == this.version {
                     return;
                 }
-                let url = this.publish(cx);
-                if let Some(w) = &this.webview {
-                    let _ = w.evaluate_script(&format!(
-                        "sessionStorage.setItem('moon-y', String(scrollY)); location.replace({url:?});"
-                    ));
-                }
+                this.reload_page(cx);
             });
         }));
+    }
+
+    /// Load the page again from its current text, at the same scroll.
+    fn reload_page(&mut self, cx: &gpui::App) {
+        let url = self.publish(cx);
+        if let Some(w) = &self.webview {
+            self.restore_y = Some(self.scroll_y);
+            let _ = w.evaluate_script(&format!("location.replace({url:?});"));
+        }
+    }
+
+    /// Let this document's scripts use the network, or stop them again.
+    pub fn set_network(&mut self, allow: bool, cx: &mut Context<Self>) {
+        self.allow_network = allow;
+        self.net_blocked = false;
+        self.reload_page(cx);
+        cx.notify();
     }
 
     /// Hide the engine's window (another tab, Code view, or an overlay).
@@ -531,6 +565,46 @@ impl HtmlView {
             let _ = w.evaluate_script(&js);
         }
         cx.notify();
+    }
+
+    /// A band above the page, only when there is something to say: the page
+    /// tried to reach the network and was stopped, or you allowed it to.
+    fn network_band(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.net_blocked && !self.allow_network {
+            return None;
+        }
+        let p = ui::palette(cx);
+        let (text, label, allow) = if self.allow_network {
+            ("Network allowed for this page", "Block network", false)
+        } else {
+            (
+                "This page tried to reach the network. Moon blocked it.",
+                "Allow network",
+                true,
+            )
+        };
+        // A band of its own above the page: the engine draws over anything
+        // laid on top of it.
+        Some(
+            div()
+                .flex_none()
+                .h(px(36.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .border_b_1()
+                .border_color(p.line)
+                .text_size(px(12.5))
+                .text_color(p.fg_muted)
+                .child(ui::icon(Icon::Plug, 13., p.fg_dim))
+                .child(div().flex_1().min_w_0().truncate().child(text))
+                .child(
+                    ui::button("html-network", label, ui::ButtonKind::Normal, cx)
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_network(allow, cx))),
+                )
+                .into_any_element(),
+        )
     }
 
     fn find_band(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -681,14 +755,20 @@ impl HtmlView {
                     .headers()
                     .get("sec-fetch-dest")
                     .and_then(|v| v.to_str().ok());
-                let (status, mime, body) = serve::respond(&owner, req.uri().path(), dest);
-                Response::builder()
-                    .status(status)
-                    .header(CONTENT_TYPE, mime)
+                let reply = serve::respond(&owner, req.uri().path(), dest);
+                let mut r = Response::builder()
+                    .status(reply.status)
+                    .header(CONTENT_TYPE, reply.mime)
                     .header("Cache-Control", "no-store")
                     .header("X-Content-Type-Options", "nosniff")
-                    .header("Referrer-Policy", "no-referrer")
-                    .body(body)
+                    .header("Referrer-Policy", "no-referrer");
+                if let Some(policy) = reply.policy {
+                    r = r.header("Content-Security-Policy", policy);
+                }
+                if reply.cors {
+                    r = r.header("Access-Control-Allow-Origin", "*");
+                }
+                r.body(reply.body)
                     .unwrap_or_else(|_| Response::new(Vec::new().into()))
             })
             .with_ipc_handler(move |req| {
@@ -731,7 +811,14 @@ impl HtmlView {
                     {
                         let _ = tx.unbounded_send(Msg::Loaded);
                     } else if let Some(f) = v.get("scroll").and_then(|s| s.as_f64()) {
-                        let _ = tx.unbounded_send(Msg::Scroll(f as f32));
+                        let y = v.get("y").and_then(|y| y.as_f64());
+                        let _ = tx.unbounded_send(Msg::Scroll(f as f32, y));
+                    } else if v
+                        .get("blocked")
+                        .and_then(|n| n.as_str())
+                        .is_some_and(|n| serve::same_secret(n, &nonce_ipc))
+                    {
+                        let _ = tx.unbounded_send(Msg::Blocked);
                     } else if v
                         .get("gesture")
                         .and_then(|n| n.as_str())
@@ -825,16 +912,28 @@ impl HtmlView {
                             }
                         }
                         Msg::Loaded => {
+                            let y = this.restore_y.take();
                             if let Some(f) = this.restore_scroll.take() {
                                 this.scroll_fraction = f;
                                 this.scroll_to_fraction(f);
+                            } else if let (Some(y), Some(w)) = (y, &this.webview) {
+                                let _ = w.evaluate_script(&format!("scrollTo(0, {y:.1});"));
                             }
                         }
-                        Msg::Scroll(f) if f.is_finite() => {
+                        Msg::Scroll(f, y) if f.is_finite() => {
                             this.scroll_fraction = f.clamp(0.0, 1.0);
+                            if let Some(y) = y.filter(|y| y.is_finite()) {
+                                this.scroll_y = y.max(0.0);
+                            }
                             cx.emit(HtmlEvent::Scrolled(this.scroll_fraction));
                         }
-                        Msg::Scroll(_) => {}
+                        Msg::Scroll(..) => {}
+                        Msg::Blocked => {
+                            if !this.allow_network && !this.net_blocked {
+                                this.net_blocked = true;
+                                cx.notify();
+                            }
+                        }
                         Msg::External(url) => cx.open_url(&url),
                     });
                     if r.is_err() {
@@ -910,6 +1009,7 @@ impl Render for HtmlView {
         let weak = cx.entity().downgrade();
         let failed = self.failed.clone();
         let band = self.find_band(cx);
+        let network = self.network_band(cx);
         let page = div()
             .flex_1()
             .min_h_0()
@@ -965,6 +1065,7 @@ impl Render for HtmlView {
                     this.open_find(w, cx)
                 }
             }))
+            .children(network)
             .children(band)
             .child(page)
     }
