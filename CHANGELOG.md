@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.5.0 (2026-11-30)
+
+### Security
+
+Moon was audited and hardened.
+
+- HTML previews run in a sandbox. Scripts in a page can't read other files in its folder, and network access is off until you turn it on for that document.
+- Previews can't navigate away from the document or open new windows, and outside links open only after a real click.
+- Moon serves only files from inside the document's folder, and only web file types.
+- Dependencies updated, clearing the `url` (RUSTSEC-2026-0592) and `cookie` (RUSTSEC-2026-0594) advisories. Dependencies are now audited weekly.
+
+### License
+
+- Moon is now under the [PolyForm Shield License 1.0.0](LICENSE), replacing all rights reserved.
+- The installer includes `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`, which lists every open source component Moon ships with and its license, plus the Geist (OFL) and Phosphor (MIT) licenses.
+- The installer's publisher is Marshall Jarvis (giftedloser).
