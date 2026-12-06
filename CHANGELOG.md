@@ -6,7 +6,7 @@
 
 Moon was audited and hardened.
 
-- HTML previews run in a sandbox. Scripts in a page can't read other files in its folder, and network access is off until you turn it on for that document.
+- HTML previews run in a sandbox. Scripts in a page can't read other files in its folder or make network requests until you allow it for that document. Images, styles and scripts the page links from the web still load.
 - Previews can't navigate away from the document or open new windows, and outside links open only after a real click.
 - Moon serves only files from inside the document's folder, and only web file types.
 - Dependencies updated, clearing the `url` (RUSTSEC-2026-0592) and `cookie` (RUSTSEC-2026-0594) advisories. Dependencies are now audited weekly.
