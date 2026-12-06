@@ -198,9 +198,9 @@ Moon keeps its settings, library and unsaved work in `%APPDATA%\Moon`
 
 Moon was audited and hardened in November 2026:
 
-1. HTML previews run in a sandbox. Scripts in a page can't read other files in its folder or make network requests until you allow it for that document. Images, styles and scripts the page links from the web still load.
-2. Previews can't navigate away from the document or open new windows, and outside links open only after a real click.
-3. Moon only serves files from inside the document's folder, and only web file types.
+1. HTML previews run in a strict sandbox: scripts in a page get no storage, can't read other files in its folder, and can't make network requests. Images, styles and scripts the page links from the web still load.
+2. When a page needs more, the band above it offers **Trust this page**. A trusted page gets storage, the files in its own folder and the network, the way a browser would run it. Trust is per document, off by default, remembered, and the same switch turns it off.
+3. Trusted or not, Moon only serves files from inside the document's folder, each document keeps its own origin so one page can't read another's files, and outside links open only after a real click.
 
 Dependencies are audited weekly. Report a vulnerability privately through **Security → Report a vulnerability**.
 
