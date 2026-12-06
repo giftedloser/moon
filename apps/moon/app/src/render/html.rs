@@ -10,13 +10,16 @@
 //! find bar are switched off.
 //!
 //! Pages are served sandboxed (see `serve`): no origin of their own, so a
-//! page's scripts can't read the files beside it, and no network for those
-//! scripts until you allow it for that document from the band above it.
+//! page's scripts can't read the files beside it or use storage, and no
+//! network for those scripts. When a page is refused one of those, a band
+//! above it offers "Trust this page", which gives it all three; Moon
+//! remembers your choice for that document.
 
 use super::serve;
 use crate::{
     actions::{Confirm, Dismiss, Find, FindNext, FindPrevious},
     doc::{Doc, DocEvent},
+    library::{Library, Pin},
     state::AppState,
 };
 use futures::{channel::mpsc, StreamExt};
@@ -57,6 +60,8 @@ impl raw_window_handle::HasWindowHandle for Parent {
 pub enum HtmlEvent {
     /// The page scrolled to this fraction of its height.
     Scrolled(f32),
+    /// You trusted the page or stopped trusting it (the library changed).
+    TrustChanged,
 }
 
 impl gpui::EventEmitter<HtmlEvent> for HtmlView {}
@@ -72,7 +77,8 @@ enum Msg {
     /// The page scrolled: the fraction of its height, and the pixel offset.
     Scroll(f32, Option<f64>),
     External(String),
-    /// A script's network request was refused (`connect-src`).
+    /// The untrusted page was refused the network, storage, a readable
+    /// canvas, or a file in its folder.
     Blocked,
 }
 
@@ -95,10 +101,10 @@ pub struct HtmlView {
     /// after a live reload. (A sandboxed page has no storage of its own.)
     scroll_y: f64,
     restore_y: Option<f64>,
-    /// This document's scripts may use the network (off until you allow it).
-    allow_network: bool,
-    /// The page tried to reach the network and was refused.
-    net_blocked: bool,
+    /// You trust this document (off until you turn it on; remembered).
+    trusted: bool,
+    /// The untrusted page was refused something trust would give it.
+    blocked: bool,
     tx: mpsc::UnboundedSender<Msg>,
     rx: Option<mpsc::UnboundedReceiver<Msg>>,
     /// The key list the page has, to send a new one when the keymap changes,
@@ -135,6 +141,15 @@ impl Drop for HtmlView {
         if self.shown {
             crate::workspace::hole::set(None);
         }
+    }
+}
+
+/// A document as the library knows it, for remembering trust.
+fn doc_pin(doc: &Doc) -> Option<Pin> {
+    match (&doc.path, &doc.draft_id) {
+        (Some(p), _) => Some(Pin::File { path: p.clone() }),
+        (None, Some(id)) => Some(Pin::Draft { id: id.clone() }),
+        _ => None,
     }
 }
 
@@ -374,11 +389,38 @@ const BRIDGE: &str = r#"(() => {
       post('{"scroll":' + (max > 0 ? scrollY / max : 0) + ',"y":' + scrollY + '}');
     });
   }, { passive: true });
-  // The page is sandboxed with no network unless allowed: say when a
-  // script's request was refused, so Moon can offer to allow it.
+  // An untrusted page has no network, storage, cookies or readable canvas:
+  // say (once) when a script was refused one, so Moon can offer trust.
+  let told = false;
+  const blocked = () => { if (!told) { told = true; post('{"blocked":"' + NONCE + '"}'); } };
   document.addEventListener('securitypolicyviolation', (e) => {
-    if (e.effectiveDirective === 'connect-src') post('{"blocked":"' + NONCE + '"}');
+    if (e.effectiveDirective === 'connect-src') blocked();
   }, true);
+  const watch = (obj, name) => {
+    try {
+      const d = obj && Object.getOwnPropertyDescriptor(obj, name);
+      if (!d || !d.configurable) return;
+      const w = {};
+      for (const k of ['get', 'set', 'value']) {
+        const f = d[k];
+        if (typeof f !== 'function') continue;
+        w[k] = function (...a) {
+          try { return f.apply(this, a); }
+          catch (e) { if (e && e.name === 'SecurityError') blocked(); throw e; }
+        };
+      }
+      Object.defineProperty(obj, name, Object.assign({}, d, w));
+    } catch (_) {}
+  };
+  watch(window, 'localStorage');
+  watch(window, 'sessionStorage');
+  watch(window.Document && Document.prototype, 'cookie');
+  watch(window.IDBFactory && IDBFactory.prototype, 'open');
+  watch(window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype, 'getImageData');
+  watch(window.HTMLCanvasElement && HTMLCanvasElement.prototype, 'toDataURL');
+  watch(window.HTMLCanvasElement && HTMLCanvasElement.prototype, 'toBlob');
+  watch(window.WebGLRenderingContext && WebGLRenderingContext.prototype, 'texImage2D');
+  watch(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype, 'texImage2D');
   // Moon puts the scroll back after a reload (the page has no storage).
   addEventListener('load', () => post('{"loaded":"' + NONCE + '"}'));
 })();"#;
@@ -392,6 +434,7 @@ impl HtmlView {
             }
         })];
         let token = serve::token();
+        let trusted = doc_pin(doc.read(cx)).is_some_and(|p| cx.global::<Library>().is_trusted(&p));
         Self {
             doc,
             token,
@@ -406,8 +449,8 @@ impl HtmlView {
             restore_scroll: None,
             scroll_y: 0.0,
             restore_y: None,
-            allow_network: false,
-            net_blocked: false,
+            trusted,
+            blocked: false,
             focus: cx.focus_handle(),
             reload: None,
             tx,
@@ -429,7 +472,7 @@ impl HtmlView {
             doc.folder(),
             &name,
             Arc::from(&*doc.text.text()),
-            self.allow_network,
+            self.trusted,
         )
     }
 
@@ -457,10 +500,15 @@ impl HtmlView {
         }
     }
 
-    /// Let this document's scripts use the network, or stop them again.
-    pub fn set_network(&mut self, allow: bool, cx: &mut Context<Self>) {
-        self.allow_network = allow;
-        self.net_blocked = false;
+    /// Trust this document, or stop trusting it: remembered in the library,
+    /// and the page loads again with or without storage, files and network.
+    pub fn set_trusted(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.trusted = on;
+        self.blocked = false;
+        if let Some(pin) = doc_pin(self.doc.read(cx)) {
+            cx.global_mut::<Library>().set_trusted(pin, on);
+            cx.emit(HtmlEvent::TrustChanged);
+        }
         self.reload_page(cx);
         cx.notify();
     }
@@ -568,20 +616,18 @@ impl HtmlView {
     }
 
     /// A band above the page, only when there is something to say: the page
-    /// tried to reach the network and was stopped, or you allowed it to.
-    fn network_band(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.net_blocked && !self.allow_network {
+    /// was refused storage, its files or the network, or you trust it (so
+    /// you can stop).
+    fn trust_band(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.blocked && !self.trusted {
             return None;
         }
         let p = ui::palette(cx);
-        let (text, label, allow) = if self.allow_network {
-            ("Network allowed for this page", "Block network", false)
+        let trusted = self.trusted;
+        let text = if trusted {
+            "Trusted: this page can use storage, the files in its folder and the network."
         } else {
-            (
-                "This page tried to reach the network. Moon blocked it.",
-                "Allow network",
-                true,
-            )
+            "Moon blocked this page from storage, local files or the network."
         };
         // A band of its own above the page: the engine draws over anything
         // laid on top of it.
@@ -597,11 +643,22 @@ impl HtmlView {
                 .border_color(p.line)
                 .text_size(px(12.5))
                 .text_color(p.fg_muted)
-                .child(ui::icon(Icon::Plug, 13., p.fg_dim))
+                .child(ui::icon(Icon::Lock, 13., p.fg_dim))
                 .child(div().flex_1().min_w_0().truncate().child(text))
                 .child(
-                    ui::button("html-network", label, ui::ButtonKind::Normal, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_network(allow, cx))),
+                    div()
+                        .id("html-trust")
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .cursor_pointer()
+                        .text_color(p.fg)
+                        .child("Trust this page")
+                        .child(ui::switch("html-trust-switch", trusted, cx))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.set_trusted(!trusted, cx)),
+                        ),
                 )
                 .into_any_element(),
         )
@@ -701,7 +758,9 @@ impl HtmlView {
         let tx = self.tx.clone();
         let tx_nav = self.tx.clone();
         let tx_new = self.tx.clone();
+        let tx_serve = self.tx.clone();
         let owner = self.token.clone();
+        let (owner_ipc, owner_nav) = (self.token.clone(), self.token.clone());
         let nonce = serve::token();
         let nonce_ipc = nonce.clone();
         let keys = page_keys_json(cx);
@@ -756,6 +815,9 @@ impl HtmlView {
                     .get("sec-fetch-dest")
                     .and_then(|v| v.to_str().ok());
                 let reply = serve::respond(&owner, req.uri().path(), dest);
+                if reply.blocked {
+                    let _ = tx_serve.unbounded_send(Msg::Blocked);
+                }
                 let mut r = Response::builder()
                     .status(reply.status)
                     .header(CONTENT_TYPE, reply.mime)
@@ -773,7 +835,7 @@ impl HtmlView {
             })
             .with_ipc_handler(move |req| {
                 // Only Moon's own pages, not a frame from elsewhere.
-                if !serve::is_ours(&req.uri().to_string()) {
+                if !serve::is_ours(&owner_ipc, &req.uri().to_string()) {
                     return;
                 }
                 let body = req.body();
@@ -829,7 +891,7 @@ impl HtmlView {
                 }
             })
             .with_navigation_handler(move |url| {
-                if serve::is_ours(&url) || url == "about:blank" {
+                if serve::is_ours(&owner_nav, &url) || url == "about:blank" {
                     return true;
                 }
                 if (url.starts_with("http://")
@@ -929,8 +991,8 @@ impl HtmlView {
                         }
                         Msg::Scroll(..) => {}
                         Msg::Blocked => {
-                            if !this.allow_network && !this.net_blocked {
-                                this.net_blocked = true;
+                            if !this.trusted && !this.blocked {
+                                this.blocked = true;
                                 cx.notify();
                             }
                         }
@@ -1009,7 +1071,7 @@ impl Render for HtmlView {
         let weak = cx.entity().downgrade();
         let failed = self.failed.clone();
         let band = self.find_band(cx);
-        let network = self.network_band(cx);
+        let network = self.trust_band(cx);
         let page = div()
             .flex_1()
             .min_h_0()

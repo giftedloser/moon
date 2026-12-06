@@ -11,8 +11,14 @@
 //! sandboxed: `Content-Security-Policy: sandbox allow-scripts` gives it an
 //! opaque origin, so its scripts can't read the files beside it, not an
 //! image drawn on a canvas, not a page loaded in a frame. Network requests
-//! from scripts are refused too (`connect-src 'none'`) unless you allow
-//! them for that document.
+//! from scripts are refused too (`connect-src 'none'`).
+//!
+//! A page you trust gets an origin of its own (storage, cookies, canvas
+//! and WebGL work), the network, and its scripts may fetch the files in
+//! its folder, data and model types included. What stays the same either
+//! way: only files inside the document's folder, only web file types, and
+//! each document on its own host (`moon.<token>.localhost`), so one page
+//! can't read another's files or storage.
 
 use std::{
     borrow::Cow,
@@ -28,8 +34,8 @@ struct Site {
     /// The document's file name, served from `html` below.
     name: String,
     html: Arc<str>,
-    /// The document's scripts may make network requests.
-    allow_network: bool,
+    /// You trust this page: it gets an origin, the network and its files.
+    trusted: bool,
 }
 
 fn sites() -> &'static Mutex<HashMap<String, Site>> {
@@ -37,13 +43,14 @@ fn sites() -> &'static Mutex<HashMap<String, Site>> {
     S.get_or_init(Default::default)
 }
 
-/// The URL scheme prefix as the engine sees it.
-pub fn origin() -> &'static str {
-    // WebView2 serves custom protocols as http://<name>.localhost.
+/// One document's origin as the engine sees it: a host of its own, so a
+/// trusted page's storage and files are its alone.
+pub fn origin(token: &str) -> String {
+    // WebView2 serves custom protocols as http://<name>.<anything>.
     if cfg!(windows) {
-        "http://moon.localhost"
+        format!("http://moon.{token}.localhost")
     } else {
-        "moon://localhost"
+        format!("moon://{token}.localhost")
     }
 }
 
@@ -53,7 +60,7 @@ pub fn publish(
     folder: Option<&Path>,
     name: &str,
     html: Arc<str>,
-    allow_network: bool,
+    trusted: bool,
 ) -> String {
     let folder = folder.and_then(|f| crate::files::canonical(f).ok());
     let name = if name.is_empty() {
@@ -61,7 +68,7 @@ pub fn publish(
     } else {
         name.to_string()
     };
-    let url = format!("{}/doc/{token}/{}", origin(), encode(&name));
+    let url = format!("{}/doc/{token}/{}", origin(token), encode(&name));
     if let Ok(mut s) = sites().lock() {
         s.insert(
             token.to_string(),
@@ -69,7 +76,7 @@ pub fn publish(
                 folder,
                 name,
                 html,
-                allow_network,
+                trusted,
             },
         );
     }
@@ -82,9 +89,10 @@ pub fn unpublish(token: &str) {
     }
 }
 
-/// Is this URL one of ours?
-pub fn is_ours(url: &str) -> bool {
-    url.starts_with(&format!("{}/", origin())) || url == origin()
+/// Is this URL the document's own (the one with this token)?
+pub fn is_ours(token: &str, url: &str) -> bool {
+    let origin = origin(token);
+    url.starts_with(&format!("{origin}/")) || url == origin
 }
 
 /// A fresh unguessable token: 128 bits from the operating system's
@@ -110,10 +118,12 @@ pub fn same_secret(a: &str, b: &str) -> bool {
 /// What a request is for (its `Sec-Fetch-Dest`) may load a file: things a
 /// page displays or runs. `empty` (a script's own `fetch`/XHR) may not, so a
 /// page can't read the files beside it and send them anywhere. Engines that
-/// don't send the header are judged by file type alone.
-pub fn dest_allowed(dest: Option<&str>) -> bool {
+/// don't send the header are judged by file type alone. A trusted page's
+/// scripts may also fetch (`empty`).
+pub fn dest_allowed(dest: Option<&str>, trusted: bool) -> bool {
     match dest {
         None => true,
+        Some("empty") => trusted,
         Some(d) => matches!(
             d,
             "document"
@@ -130,12 +140,13 @@ pub fn dest_allowed(dest: Option<&str>) -> bool {
     }
 }
 
-/// The policy every page is served with: no origin of its own (so it can't
-/// read the files beside it), and no network for its scripts unless the
-/// document allows it.
-pub fn page_policy(allow_network: bool) -> &'static str {
-    if allow_network {
-        "sandbox allow-scripts"
+/// The policy a page is served with. Untrusted: no origin of its own (so it
+/// can't read the files beside it) and no network for its scripts. Trusted:
+/// an origin (its own host), forms, dialogs, popups and downloads, and the
+/// network.
+pub fn page_policy(trusted: bool) -> &'static str {
+    if trusted {
+        "sandbox allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
     } else {
         "sandbox allow-scripts; connect-src 'none'"
     }
@@ -152,7 +163,12 @@ pub struct Reply {
     /// `Access-Control-Allow-Origin: *`. A sandboxed page has no origin,
     /// so the engine fetches module scripts and fonts with CORS; only those
     /// get it, never images or pages, which would make them readable again.
+    /// A trusted page's images, video and audio get it too, for canvas and
+    /// WebGL.
     pub cors: bool,
+    /// Refused only because the page isn't trusted: trusting it would
+    /// serve this file (so Moon can offer to).
+    pub blocked: bool,
 }
 
 impl Reply {
@@ -163,13 +179,14 @@ impl Reply {
             body: Cow::Borrowed(&b"Not found"[..]),
             policy: None,
             cors: false,
+            blocked: false,
         }
     }
 }
 
 /// Answer a request path (`/doc/<token>/<file>`) for the view that owns
-/// `owner`. Another view's token is refused, and so is a script's own
-/// fetch of anything but the page (where the engine says which it is).
+/// `owner`. Another view's token is refused, and so is an untrusted page's
+/// own fetch of anything but the page (where the engine says which it is).
 pub fn respond(owner: &str, path: &str, dest: Option<&str>) -> Reply {
     let not_found = Reply::not_found();
     let path = path.split(['?', '#']).next().unwrap_or("");
@@ -190,7 +207,20 @@ pub fn respond(owner: &str, path: &str, dest: Option<&str>) -> Reply {
         return not_found;
     };
     let file = decode(file);
-    let policy = page_policy(site.allow_network);
+    let reply = serve_file(&site, &file, dest, site.trusted);
+    if reply.status == 404 && !site.trusted && serve_file(&site, &file, dest, true).status == 200 {
+        return Reply {
+            blocked: true,
+            ..reply
+        };
+    }
+    reply
+}
+
+/// One file of a site, as a page with or without trust would get it.
+fn serve_file(site: &Site, file: &str, dest: Option<&str>, trusted: bool) -> Reply {
+    let not_found = Reply::not_found();
+    let policy = page_policy(trusted);
     if file == site.name || file.is_empty() {
         return Reply {
             status: 200,
@@ -198,26 +228,27 @@ pub fn respond(owner: &str, path: &str, dest: Option<&str>) -> Reply {
             body: Cow::Owned(site.html.as_bytes().to_vec()),
             policy: Some(policy),
             cors: false,
+            blocked: false,
         };
     }
-    if !dest_allowed(dest) {
+    if !dest_allowed(dest, trusted) {
         return not_found;
     }
-    let Some(folder) = site.folder else {
+    let Some(folder) = &site.folder else {
         return not_found;
     };
     // Only the kinds of files a page uses: not a stray .env or key file.
-    let mime = mime_for(&file);
-    if mime == "application/octet-stream" {
+    let Some(mime) = mime_of(file, trusted) else {
         return not_found;
-    }
-    match read_inside(&folder, &file) {
+    };
+    match read_inside(folder, file) {
         Some(bytes) => Reply {
             status: 200,
             mime,
             body: Cow::Owned(bytes),
             policy: is_page(mime).then_some(policy),
-            cors: needs_cors(mime),
+            cors: needs_cors(mime) || (trusted && is_media(mime)),
+            blocked: false,
         },
         None => not_found,
     }
@@ -231,6 +262,43 @@ fn is_page(mime: &str) -> bool {
 /// Types a sandboxed page can only load with CORS: module scripts and fonts.
 fn needs_cors(mime: &str) -> bool {
     mime.starts_with("text/javascript") || mime.starts_with("font/")
+}
+
+/// Images, video and audio: a trusted page reads them on a canvas or as
+/// WebGL textures.
+fn is_media(mime: &str) -> bool {
+    mime.starts_with("image/") || mime.starts_with("video/") || mime.starts_with("audio/")
+}
+
+/// The type a file is served as, or None when it isn't served at all.
+/// Data, model and animation files only for a trusted page.
+fn mime_of(file: &str, trusted: bool) -> Option<&'static str> {
+    match mime_for(file) {
+        "application/octet-stream" if trusted => trusted_mime(file),
+        "application/octet-stream" => None,
+        m => Some(m),
+    }
+}
+
+/// What a trusted page's scripts load besides web files: data, WebAssembly,
+/// 3D models and textures, and Lottie animations.
+fn trusted_mime(file: &str) -> Option<&'static str> {
+    let ext = file.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "json" => "application/json",
+        "txt" => "text/plain; charset=utf-8",
+        "csv" => "text/csv; charset=utf-8",
+        "xml" => "application/xml",
+        "md" => "text/markdown; charset=utf-8",
+        "wasm" => "application/wasm",
+        "gltf" => "model/gltf+json",
+        "glb" => "model/gltf-binary",
+        "bin" => "application/octet-stream",
+        "hdr" => "image/vnd.radiance",
+        "ktx2" => "image/ktx2",
+        "lottie" => "application/zip",
+        _ => return None,
+    })
 }
 
 /// Read `rel` under `folder`, refusing anything that resolves outside it.
@@ -389,18 +457,140 @@ mod tests {
         assert_eq!(script.status, 200);
         assert!(script.cors && script.policy.is_none());
 
-        // "Allow network" drops only the network rule.
-        let html = std::fs::read_to_string(folder.join("index.html")).unwrap();
-        publish("iso", Some(&folder), "index.html", html.into(), true);
-        assert_eq!(
-            respond("iso", "/doc/iso/index.html", None).policy,
-            Some("sandbox allow-scripts")
-        );
-        assert_eq!(
-            respond("iso", "/doc/iso/sibling.html", None).policy,
-            Some("sandbox allow-scripts")
-        );
         unpublish("iso");
+    }
+
+    const TRUSTED: &str =
+        "sandbox allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads";
+    const UNTRUSTED: &str = "sandbox allow-scripts; connect-src 'none'";
+
+    /// A page beside data, an image, a .env, and a secret above its folder,
+    /// published under `token` with or without trust.
+    fn trust_site(token: &str, trusted: bool) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("moon-trust-{}-{token}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let site = dir.join("site");
+        std::fs::create_dir_all(site.join("data")).unwrap();
+        std::fs::write(site.join("data").join("a.json"), r#"{"a":1}"#).unwrap();
+        std::fs::write(site.join("pic.png"), b"png").unwrap();
+        std::fs::write(site.join(".env"), "KEY=x").unwrap();
+        std::fs::write(dir.join("outside.json"), "{}").unwrap();
+        publish(token, Some(&site), "index.html", "<p>x</p>".into(), trusted);
+        dir
+    }
+
+    #[test]
+    fn untrusted_page_is_sandboxed_as_before() {
+        let dir = trust_site("untr", false);
+        let page = respond("untr", "/doc/untr/index.html", None);
+        assert_eq!(page.policy, Some(UNTRUSTED));
+        // A script's fetch of a .json inside the folder: refused, and
+        // flagged so Moon can offer trust.
+        let json = respond("untr", "/doc/untr/data/a.json", Some("empty"));
+        assert_eq!(json.status, 404);
+        assert!(json.blocked);
+        // Even loaded some other way, a .json isn't a type it gets.
+        assert_eq!(
+            respond("untr", "/doc/untr/data/a.json", Some("image")).status,
+            404
+        );
+        // Outside the folder, and a .env: refused, and trust wouldn't help.
+        let out = respond("untr", "/doc/untr/../outside.json", Some("empty"));
+        assert!(out.status == 404 && !out.blocked);
+        let out = respond("untr", "/doc/untr/%2e%2e/outside.json", Some("empty"));
+        assert!(out.status == 404 && !out.blocked);
+        let env = respond("untr", "/doc/untr/.env", None);
+        assert!(env.status == 404 && !env.blocked);
+        // An image is shown but not readable: no CORS.
+        let img = respond("untr", "/doc/untr/pic.png", Some("image"));
+        assert_eq!((img.status, img.mime), (200, "image/png"));
+        assert!(!img.cors && !img.blocked);
+        unpublish("untr");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trusted_page_gets_origin_files_and_network() {
+        let dir = trust_site("tr", true);
+        let page = respond("tr", "/doc/tr/index.html", None);
+        assert_eq!(page.policy, Some(TRUSTED));
+        assert!(!page.cors);
+        let json = respond("tr", "/doc/tr/data/a.json", Some("empty"));
+        assert_eq!(
+            (json.status, json.mime, json.body.as_ref()),
+            (200, "application/json", &br#"{"a":1}"#[..])
+        );
+        assert!(json.policy.is_none());
+        // Still only inside the folder, and still no .env.
+        assert_eq!(
+            respond("tr", "/doc/tr/../outside.json", Some("empty")).status,
+            404
+        );
+        assert_eq!(
+            respond("tr", "/doc/tr/%2e%2e/outside.json", Some("empty")).status,
+            404
+        );
+        assert_eq!(
+            respond("tr", "/doc/tr/%5C%5Chost%5Cshare%5Ca.json", Some("empty")).status,
+            404
+        );
+        assert_eq!(respond("tr", "/doc/tr/.env", Some("empty")).status, 404);
+        assert_eq!(respond("tr", "/doc/tr/.env", None).status, 404);
+        // Images get CORS, for canvas and WebGL.
+        let img = respond("tr", "/doc/tr/pic.png", Some("image"));
+        assert_eq!((img.status, img.mime), (200, "image/png"));
+        assert!(img.cors);
+        // Its own token only: another view can't read it.
+        assert_eq!(
+            respond("other", "/doc/tr/data/a.json", Some("empty")).status,
+            404
+        );
+        unpublish("tr");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn each_document_has_its_own_origin() {
+        assert_ne!(origin("aa"), origin("bb"));
+        assert!(is_ours("aa", &format!("{}/doc/aa/x.html", origin("aa"))));
+        assert!(!is_ours("aa", &format!("{}/doc/bb/x.html", origin("bb"))));
+        assert!(!is_ours("aa", "https://example.com/"));
+    }
+
+    #[test]
+    fn trusted_types_and_cors() {
+        for (file, mime) in [
+            ("a.json", "application/json"),
+            ("a.txt", "text/plain; charset=utf-8"),
+            ("a.csv", "text/csv; charset=utf-8"),
+            ("a.xml", "application/xml"),
+            ("a.md", "text/markdown; charset=utf-8"),
+            ("a.wasm", "application/wasm"),
+            ("a.gltf", "model/gltf+json"),
+            ("a.glb", "model/gltf-binary"),
+            ("a.bin", "application/octet-stream"),
+            ("a.hdr", "image/vnd.radiance"),
+            ("a.ktx2", "image/ktx2"),
+            ("a.lottie", "application/zip"),
+        ] {
+            assert_eq!(mime_of(file, true), Some(mime), "{file}");
+            assert_eq!(mime_of(file, false), None, "{file}");
+        }
+        for file in [
+            ".env", "keys.env", "id_rsa", "a.pem", "a.key", "a.exe", "a.ps1",
+        ] {
+            assert_eq!(mime_of(file, true), None, "{file}");
+            assert_eq!(mime_of(file, false), None, "{file}");
+        }
+        for (mime, media) in [
+            ("image/png", true),
+            ("video/mp4", true),
+            ("audio/mpeg", true),
+            ("text/css; charset=utf-8", false),
+            ("application/json", false),
+        ] {
+            assert_eq!(is_media(mime), media, "{mime}");
+        }
     }
 
     #[test]

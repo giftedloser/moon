@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 (2026-12-06)
+
+### Fixed
+
+- Pages and HTML animations that use storage, local files, canvas, WebGL or the network work again once you trust the page. When Moon blocks a page from storage, local files or the network, a band above it offers "Trust this page". Trust is per document, off by default, remembered across launches, and the same switch turns it off.
+
 ## 0.5.0 (2026-11-30)
 
 ### Security

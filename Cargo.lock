@@ -3804,7 +3804,7 @@ dependencies = [
 
 [[package]]
 name = "moon"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "moon-text"
-version = "0.5.0"
+version = "0.4.0"
 dependencies = [
  "regex",
  "ropey",
@@ -6949,7 +6949,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "univrs-core"
-version = "0.5.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -6959,7 +6959,7 @@ dependencies = [
 
 [[package]]
 name = "univrs-ui"
-version = "0.5.0"
+version = "0.4.0"
 dependencies = [
  "gpui",
  "image",

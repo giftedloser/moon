@@ -164,6 +164,8 @@ struct Stored {
     recent: Vec<Recent>,
     space: Space,
     collapsed: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    trusted: Vec<Pin>,
 }
 
 #[derive(Default)]
@@ -173,6 +175,8 @@ pub struct Library {
     pub recent: Vec<Recent>,
     pub space: Space,
     pub collapsed: Vec<String>,
+    /// HTML documents you trust (full previews: storage, files, network).
+    pub trusted: Vec<Pin>,
     pub drafts: Vec<Draft>,
     pub recoveries: Vec<Recovery>,
     /// What may be read: the roots, plus files you opened this run.
@@ -210,6 +214,7 @@ impl Library {
                     lib.recent = s.recent;
                     lib.space = s.space;
                     lib.collapsed = s.collapsed;
+                    lib.trusted = s.trusted;
                 }
                 Err(e) => {
                     keep_aside(&library_file());
@@ -253,6 +258,7 @@ impl Library {
             recent: self.recent.clone(),
             space: self.space,
             collapsed: self.collapsed.clone(),
+            trusted: self.trusted.clone(),
         };
         serde_json::to_string_pretty(&stored).map_err(std::io::Error::other)
     }
@@ -362,8 +368,25 @@ impl Library {
         self.pins.insert(j.min(self.pins.len()), p);
     }
 
-    /// A file moved (saved under a new name): pins and recents follow.
+    pub fn is_trusted(&self, doc: &Pin) -> bool {
+        self.trusted.contains(doc)
+    }
+
+    /// Trust an HTML document's preview, or stop trusting it.
+    pub fn set_trusted(&mut self, doc: Pin, on: bool) {
+        self.trusted.retain(|p| *p != doc);
+        if on {
+            self.trusted.push(doc);
+        }
+    }
+
+    /// A file moved (saved under a new name): pins and trust follow.
     pub fn renamed(&mut self, from: &Pin, to: Pin) {
+        for p in self.trusted.iter_mut() {
+            if p == from {
+                *p = to.clone();
+            }
+        }
         for p in self.pins.iter_mut() {
             if p == from {
                 *p = to.clone();

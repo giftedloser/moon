@@ -402,7 +402,11 @@ impl Workspace {
         if let Some(h) = html.clone() {
             let ed = editor.clone();
             subs.push(cx.subscribe(&h, move |this, _, ev: &HtmlEvent, cx| {
-                let HtmlEvent::Scrolled(f) = ev;
+                let HtmlEvent::Scrolled(f) = ev else {
+                    // Trust changed: the library remembers it.
+                    this.schedule_save(cx);
+                    return;
+                };
                 if this
                     .tabs
                     .iter()
