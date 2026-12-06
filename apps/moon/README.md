@@ -1,19 +1,12 @@
-<p align="center"><b>Status: Alpha, actively developed</b></p>
+<a href="https://loserlabs.dev/moon"><img src="assets/brand/card.png" width="100%" alt="Moon: a Markdown and HTML editor with a real render built in. Rust, GPUI." /></a>
 
-<p align="center"><img src="assets/icon/moon-1024.png" width="112" alt=""></p>
+<p align="center"><b>Alpha</b>, in active development · <a href="https://github.com/giftedloser/moon/releases">Download</a> · <a href="https://loserlabs.dev/moon">loserlabs.dev/moon</a> · <a href="../../LICENSE">PolyForm Shield</a></p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark-dark.png">
-    <img src="assets/brand/wordmark-light.png" width="221" alt="Moon">
-  </picture>
-</p>
-
-<p align="center">A Markdown and HTML editor with a real render built in, from Loser Labs.</p>
+<p align="center">Part of <a href="../../README.md">Univrs</a>, with Orbit and Reach.</p>
 
 <p align="center"><img src="assets/screenshots/markdown-split.png" alt="Moon with Markdown source and its preview side by side"></p>
 
-Moon is part of [Univrs](../../README.md), with Orbit and Reach.
+## Why Moon
 
 Moon opens your documents the way Orbit opens a shell: as cards floating over
 the theme's own picture. Write in the code view, read in the rendered one, or
@@ -25,7 +18,7 @@ used it.
 **New here?** Open the command palette (Ctrl+Shift+P / ⌘⇧P) and pick **Take the
 tour**: a short guided run on a made-up document, in a tab of its own.
 
-## Why Moon
+## What it does
 
 - **Code, render, or both.** Ctrl+E flips between them; Ctrl+\\ splits them,
   and the two halves scroll together.
@@ -52,7 +45,7 @@ tour**: a short guided run on a made-up document, in a tab of its own.
 
 <p align="center"><img src="assets/screenshots/markdown-render.png" alt="Moon: the sidebar with pins and folders, a rendered Markdown page, and the outline"></p>
 
-## Everything it does
+### In detail
 
 **Documents.** `.md`, `.markdown`, `.html`, `.htm` and `.txt`. Files keep their
 encoding (UTF-8, UTF-8 with BOM, UTF-16, Windows-1252) and line endings byte for
@@ -116,7 +109,7 @@ current theme's colours. HTML prints (and saves PDFs) from its own engine.
 
 <p align="center"><img src="assets/screenshots/html-split.png" alt="An HTML page in split view: highlighted source beside the live page with its stylesheet, image and script"></p>
 
-## Keys
+### Keys
 
 | | Windows | macOS |
 |---|---|---|
@@ -156,7 +149,7 @@ Every key can be changed in Settings, Keys (click a shortcut, press the new
 keys) or in `settings.toml` under `[keybindings]`, by name. Changes reach HTML
 pages too.
 
-## A picture behind every theme
+## Themes
 
 Moon and Moon Light pair neutral dark and light surfaces with a lunar teal
 accent and a cratered crescent in the family's halftone style. Every built-in
@@ -167,10 +160,9 @@ Alacritty schemes, including their code colours, to Moon's own themes folder.
 
 ## Install
 
-The Windows installer is on the [Releases page](https://github.com/giftedloser/moon/releases),
-or you can build it yourself (below).
+The Windows installer is on the [Releases page](https://github.com/giftedloser/moon/releases).
 
-## Building from source
+## Build from source
 
 ```sh
 cargo build --release -p moon
@@ -185,9 +177,6 @@ with file associations for every type Moon opens, packs it:
 scripts\package.ps1 -Apps moon
 ```
 
-Moon keeps its settings, library and unsaved work in `%APPDATA%\Moon`
-(Windows) or `~/.config/moon`.
-
 ## Under the hood
 
 | | |
@@ -195,6 +184,9 @@ Moon keeps its settings, library and unsaved work in `%APPDATA%\Moon`
 | [`moon-text`](text) | The text engine: rope buffer, multi-cursor edits, undo that groups typing, search, soft-wrap layout and byte-exact encodings. No UI. Checked by differential and invariant fuzz suites. |
 | [`univrs-ui`](../../kit/ui) | The shared interface kit, used by Orbit, Moon and Reach: palette, controls, icons, text input, menus, dialogs, loaders and the dithered backdrops. |
 | [`moon`](app) | The app: the editor element, tree-sitter highlighting, native Markdown rendering, the HTML engine host, the library and the window. |
+
+Moon keeps its settings, library and unsaved work in `%APPDATA%\Moon`
+(Windows) or `~/.config/moon`.
 
 ## Security
 
