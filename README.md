@@ -1,6 +1,12 @@
 <a href="https://loserlabs.dev/moon"><img src="apps/moon/assets/brand/card.png" width="100%" alt="Moon: a Markdown and HTML editor with a real render built in. Rust, GPUI." /></a>
 
-<p align="center"><b>Alpha</b>, in active development · <a href="https://github.com/giftedloser/moon/releases">Download</a> · <a href="https://loserlabs.dev/moon">loserlabs.dev/moon</a> · <a href="LICENSE">PolyForm Shield</a></p>
+<p align="center">
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-A9C7C0?style=flat-square&labelColor=0A0B0D">
+  <a href="https://github.com/giftedloser/moon/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/giftedloser/moon?style=flat-square&label=release&color=A9C7C0&labelColor=0A0B0D"></a>
+  <img alt="Platform: Windows | macOS" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-A9C7C0?style=flat-square&labelColor=0A0B0D">
+  <a href="LICENSE"><img alt="License: PolyForm Shield" src="https://img.shields.io/badge/license-PolyForm%20Shield-A9C7C0?style=flat-square&labelColor=0A0B0D"></a>
+  <a href="https://loserlabs.dev/moon"><img alt="loserlabs.dev/moon" src="https://img.shields.io/badge/site-loserlabs.dev%2Fmoon-A9C7C0?style=flat-square&labelColor=0A0B0D"></a>
+</p>
 
 <p align="center">Part of Univrs, with <a href="https://github.com/giftedloser/orbit">Orbit</a> and <a href="https://github.com/giftedloser/reach">Reach</a>.</p>
 
