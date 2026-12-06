@@ -9,7 +9,7 @@
   </picture>
 </p>
 
-<p align="center">A plain-text editor with Markdown and HTML previews, from Loser Labs.</p>
+<p align="center">A Markdown and HTML editor with a real render built in, from Loser Labs.</p>
 
 <p align="center"><img src="apps/moon/assets/screenshots/markdown-split.png" alt="Moon with Markdown source and its preview side by side"></p>
 
@@ -138,7 +138,7 @@ current theme's colours. HTML prints (and saves PDFs) from its own engine.
 | Cursor above / below | Ctrl+Alt+↑ / ↓ | ⌘⌥↑ / ↓ |
 | Move line | Alt+↑ / ↓ | ⌥↑ / ↓ |
 | Settings / themes | Ctrl+, / Ctrl+Shift+, | ⌘, / ⌘⇧, |
-| Split (again for a grid: right, then down, then right) | Ctrl+Shift+D | ⌘D |
+| Split (again for a grid: right, then down, then right) | Ctrl+Shift+D | ⌘D outside a document |
 | Split right / down | Ctrl+Alt+Shift+D / Ctrl+Alt+D | ⌘⌥D / ⌘⇧D |
 | Move between panes | Alt+arrows, or Ctrl+Alt+] / [ | ⌘⌥arrows, or ⌘] / [ |
 | Resize a pane | Alt+Shift+arrows (or drag a divider) | ⌘⌃arrows |
@@ -200,7 +200,7 @@ Moon keeps its settings, library and unsaved work in `%APPDATA%\Moon`
 
 Moon was audited and hardened in November 2026:
 
-1. HTML previews run in a sandbox. Scripts in a page can't read other files in its folder, and network access is off until you turn it on for that document.
+1. HTML previews run in a sandbox. Scripts in a page can't read other files in its folder or make network requests until you allow it for that document. Images, styles and scripts the page links from the web still load.
 2. Previews can't navigate away from the document or open new windows, and outside links open only after a real click.
 3. Moon only serves files from inside the document's folder, and only web file types.
 
