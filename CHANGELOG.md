@@ -5,6 +5,7 @@
 ### Changed
 
 - Ctrl+T opens a new tab, as in the rest of Univrs. Ctrl+N still does.
+- Security: updated serde_json for RUSTSEC-2026-0650.
 
 ## 0.5.1 (2026-12-06)
 
