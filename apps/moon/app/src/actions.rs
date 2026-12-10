@@ -9,7 +9,7 @@
 use gpui::{actions, App};
 use std::collections::BTreeMap;
 pub use univrs_ui::actions::*;
-use univrs_ui::keys::Binding;
+use univrs_ui::keys::{family, Binding};
 
 actions!(
     moon,
@@ -143,26 +143,36 @@ actions!(
     ]
 );
 
+// Keys are expressions, so the family's shared keys (`family::SAVE.win`)
+// can stand in for a literal.
 macro_rules! b {
-    ($name:literal, $action:ident, $mac:literal, $win:literal) => {
-        ($name, || Box::new($action), $mac, $win, None)
-    };
-    ($name:literal, $action:ident, $mac:literal, $win:literal, $ctx:literal) => {
+    ($name:literal, $action:ident, $mac:expr, $win:expr, $ctx:literal) => {
         ($name, || Box::new($action), $mac, $win, Some($ctx))
+    };
+    ($name:literal, $action:ident, $mac:expr, $win:expr) => {
+        ($name, || Box::new($action), $mac, $win, None)
     };
 }
 
 pub fn defaults() -> Vec<Binding> {
     vec![
         // files
+        // A new tab is a new text document: Ctrl+T as in every family
+        // app, and Ctrl+N as editors have it.
+        b!("new_tab", NewText, family::NEW_TAB.mac, family::NEW_TAB.win),
         b!("new_text", NewText, "cmd-n", "ctrl-n"),
         b!("new_markdown", NewMarkdown, "cmd-alt-n", "ctrl-alt-n"),
         b!("open_file", OpenFile, "cmd-o", "ctrl-o"),
         b!("open_folder", OpenFolder, "cmd-shift-o", "ctrl-shift-o"),
-        b!("save", Save, "cmd-s", "ctrl-s"),
+        b!("save", Save, family::SAVE.mac, family::SAVE.win),
         b!("save_as", SaveAs, "cmd-shift-s", "ctrl-shift-s"),
         b!("reload", Reload, "cmd-r", "ctrl-r"),
-        b!("close_tab", CloseTab, "cmd-w", "ctrl-w"),
+        b!(
+            "close_tab",
+            CloseTab,
+            family::CLOSE_TAB.mac,
+            family::CLOSE_TAB.win
+        ),
         b!("close_tab_alt", CloseTab, "cmd-w", "ctrl-alt-w"),
         b!("close_pane", ClosePane, "cmd-shift-w", "ctrl-shift-w"),
         b!("reopen_closed", ReopenClosed, "cmd-shift-t", "ctrl-shift-t"),
@@ -199,7 +209,7 @@ pub fn defaults() -> Vec<Binding> {
         b!("split_right", SplitRight, "cmd-alt-d", "ctrl-alt-shift-d"),
         // Orbit's split: the pane with the keyboard splits along its longer
         // side, so pressing it again builds a grid.
-        b!("split", Split, "cmd-d", "ctrl-shift-d"),
+        b!("split", Split, family::SPLIT.mac, family::SPLIT.win),
         b!("split_right_alt", SplitRight, "cmd-alt-\\", "ctrl-alt-\\"),
         b!("split_down", SplitDown, "cmd-shift-d", "ctrl-alt-d"),
         b!(
@@ -260,13 +270,23 @@ pub fn defaults() -> Vec<Binding> {
         b!("open_settings", OpenSettings, "cmd-,", "ctrl-,"),
         b!("pick_theme", PickTheme, "cmd-shift-,", "ctrl-shift-,"),
         b!("pick_theme_alt", PickTheme, "cmd-k cmd-t", "ctrl-k ctrl-t"),
-        b!("zoom_in", ZoomIn, "cmd-=", "ctrl-="),
+        b!("zoom_in", ZoomIn, family::ZOOM_IN.mac, family::ZOOM_IN.win),
         b!("zoom_in_alt", ZoomIn, "cmd-+", "ctrl-+"),
-        b!("zoom_out", ZoomOut, "cmd--", "ctrl--"),
-        b!("zoom_reset", ZoomReset, "cmd-0", "ctrl-0"),
+        b!(
+            "zoom_out",
+            ZoomOut,
+            family::ZOOM_OUT.mac,
+            family::ZOOM_OUT.win
+        ),
+        b!(
+            "zoom_reset",
+            ZoomReset,
+            family::ZOOM_RESET.mac,
+            family::ZOOM_RESET.win
+        ),
         b!("toggle_wrap", ToggleWrap, "alt-z", "alt-z"),
         b!("toggle_full_screen", ToggleFullScreen, "cmd-ctrl-f", "f11"),
-        b!("quit", Quit, "cmd-q", "ctrl-q"),
+        b!("quit", Quit, family::QUIT.mac, family::QUIT.win),
         b!("quit_alt", Quit, "cmd-q", "ctrl-shift-q"),
         b!("minimize", Minimize, "cmd-m", "ctrl-alt-m"),
         // find (in a document)
@@ -308,8 +328,14 @@ pub fn defaults() -> Vec<Binding> {
         b!("redo", Redo, "cmd-shift-z", "ctrl-y", "Editor"),
         b!("redo_alt", Redo, "cmd-y", "ctrl-shift-z", "Editor"),
         b!("cut", Cut, "cmd-x", "ctrl-x", "Editor"),
-        b!("copy", Copy, "cmd-c", "ctrl-c", "Editor"),
-        b!("paste", Paste, "cmd-v", "ctrl-v", "Editor"),
+        b!("copy", Copy, family::COPY.mac, family::COPY.win, "Editor"),
+        b!(
+            "paste",
+            Paste,
+            family::PASTE.mac,
+            family::PASTE.win,
+            "Editor"
+        ),
         b!("select_all", SelectAll, "cmd-a", "ctrl-a", "Editor"),
         b!("backspace", Backspace, "backspace", "backspace", "Editor"),
         b!(

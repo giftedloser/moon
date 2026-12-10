@@ -221,6 +221,7 @@ pub struct Speller {
 /// Errors the checker reports that aren't worth a squiggle: anything with a
 /// digit, `_`, `/`, `@`, `\` or `.` inside (paths, handles, versions,
 /// addresses), and all-capital words (acronyms like VLAN).
+#[cfg(any(windows, test))]
 fn worth_flagging(word: &str) -> bool {
     let letters = word.chars().filter(|c| c.is_alphabetic()).count();
     if letters < 2 {

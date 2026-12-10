@@ -125,7 +125,7 @@ current theme's colours. HTML prints (and saves PDFs) from its own engine.
 | Open a document by name | Ctrl+P | ⌘P |
 | Sidebar | Ctrl+B | ⌘B |
 | Outline | Ctrl+Alt+O | ⌘⌥O |
-| New text file / new Markdown | Ctrl+N / Ctrl+Alt+N | ⌘N / ⌘⌥N |
+| New tab / new Markdown | Ctrl+T or Ctrl+N / Ctrl+Alt+N | ⌘T or ⌘N / ⌘⌥N |
 | Open file / folder | Ctrl+O / Ctrl+Shift+O | ⌘O / ⌘⇧O |
 | Save / save as | Ctrl+S / Ctrl+Shift+S | ⌘S / ⌘⇧S |
 | Find / replace | Ctrl+F / Ctrl+H | ⌘F / ⌘⌥F |

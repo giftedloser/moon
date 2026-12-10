@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 (2026-12-10)
+
+### Changed
+
+- Ctrl+T opens a new tab, as in the rest of Univrs. Ctrl+N still does.
+
 ## 0.5.1 (2026-12-06)
 
 ### Fixed
