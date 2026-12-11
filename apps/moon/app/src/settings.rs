@@ -102,7 +102,8 @@ pub struct Settings {
     pub dim_inactive_panes: bool,
     /// The serif "Moon" beside the mark in the title bar.
     pub show_wordmark: bool,
-    /// Title-bar buttons to hide: view, sidebar, outline, palette, settings.
+    /// Title-bar buttons to hide: menu, view, sidebar, outline, split,
+    /// palette, settings. The menu and settings are never both hidden.
     pub hidden_buttons: Vec<String>,
     /// Where tabs live: "top" (title bar) or "left" (a column, on the
     /// library's side).
@@ -216,6 +217,7 @@ impl Settings {
         if !matches!(self.pane_headers.as_str(), "splits" | "always" | "never") {
             self.pane_headers = "splits".into();
         }
+        univrs_core::buttons::keep_a_way_in(&mut self.hidden_buttons);
         self
     }
 

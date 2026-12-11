@@ -887,7 +887,7 @@ fn reading(cx: &mut Context<Workspace>) -> AnyElement {
 /// Orbit's Layout section has.
 fn layout_preview(s: &Settings, cx: &App) -> impl IntoElement {
     let p = ui::palette(cx);
-    let vis = |id: &str| !s.hidden_buttons.iter().any(|h| h == id);
+    let vis = |id: &str| univrs_core::buttons::shown(&s.hidden_buttons, id);
     let gap = (s.pane_gap * 0.6).max(0.0);
     let cards = s.pane_gap >= 0.5;
     let headers = s.pane_headers != "never";
@@ -1020,6 +1020,7 @@ fn layout_preview(s: &Settings, cx: &App) -> impl IntoElement {
                 .child(btn(vis("split")))
                 .child(btn(vis("palette")))
                 .child(btn(vis("settings")))
+                .child(btn(vis("menu")))
                 .child(div().w(px(4.)))
                 .children((0..3).map(|_| div().w(px(5.)).h(px(1.)).bg(p.fg_faint))),
         )
@@ -1086,19 +1087,13 @@ fn layout(cx: &mut Context<Workspace>) -> AnyElement {
                   label: &'static str,
                   hint: Option<&'static str>,
                   cx: &App| {
-        let on = !s.hidden_buttons.iter().any(|h| h == id);
+        let on = univrs_core::buttons::shown(&s.hidden_buttons, id);
         toggle(
             elem,
             label,
             hint,
             on,
-            move |s| {
-                if let Some(i) = s.hidden_buttons.iter().position(|h| h == id) {
-                    s.hidden_buttons.remove(i);
-                } else {
-                    s.hidden_buttons.push(id.to_string());
-                }
-            },
+            move |s| univrs_core::buttons::toggle(&mut s.hidden_buttons, id),
             cx,
         )
     };
@@ -1311,6 +1306,13 @@ fn layout(cx: &mut Context<Workspace>) -> AnyElement {
             "settings",
             "Settings button",
             Some("Settings stay on Ctrl+, either way."),
+            cx,
+        ))
+        .child(button(
+            "btn-menu",
+            "menu",
+            "Menu button",
+            Some("Everything Moon does. The menu and Settings buttons are never both hidden."),
             cx,
         ))
         .into_any_element()

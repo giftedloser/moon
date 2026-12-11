@@ -2,6 +2,7 @@
 //! theme's backdrop, the sidebar, the status bar, and the overlays (command
 //! palette, settings, dialogs, menus).
 
+pub mod app_menu;
 pub mod backdrop;
 pub mod card;
 pub mod dialog;
@@ -59,6 +60,8 @@ pub struct Workspace {
     pub active: usize,
     pub focus: FocusHandle,
     pub context_menu: Option<ContextMenu<Workspace>>,
+    /// Alt went down here and nothing else has happened since.
+    alt_alone: bool,
     /// A short message at the bottom (saved, errors).
     pub toast: Option<(String, bool, std::time::Instant)>,
     /// Recently closed files, newest last (Ctrl+Shift+T).
@@ -146,12 +149,16 @@ impl Workspace {
             ws.schedule_save(cx);
         })
         .detach();
+        // Alt held while switching windows isn't a press of Alt.
+        cx.observe_window_activation(window, |ws, _, _| ws.alt_alone = false)
+            .detach();
         let mut ws = Self {
             window: Some(saved_bounds(window)),
             tabs: Vec::new(),
             active: 0,
             focus: cx.focus_handle(),
             context_menu: None,
+            alt_alone: false,
             toast: None,
             closed: Vec::new(),
             dialog: None,
@@ -628,6 +635,18 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewHtml, w, cx| this.new_draft(Kind::Html, w, cx)))
             .on_action(cx.listener(|this, _: &Save, w, cx| this.save(false, w, cx)))
             .on_action(cx.listener(|this, _: &SaveAs, w, cx| this.save(true, w, cx)))
+            .on_action(cx.listener(|this, _: &SaveAll, w, cx| this.save_all(w, cx)))
+            .on_action(cx.listener(|this, _: &AppMenu, w, cx| this.app_menu_key(w, cx)))
+            .on_action(cx.listener(|this, _: &AppMenuAlt, w, cx| {
+                if std::mem::take(&mut this.alt_alone) {
+                    this.app_menu_key(w, cx)
+                }
+            }))
+            .on_modifiers_changed(cx.listener(|this, ev: &gpui::ModifiersChangedEvent, _, _| {
+                this.alt_alone = ev.modifiers.alt && ev.modifiers.number_of_modifiers() == 1;
+            }))
+            // Alt with a click is the editor's.
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.alt_alone = false))
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| {
                 let a = this.active;
                 this.close_tab(a, w, cx)

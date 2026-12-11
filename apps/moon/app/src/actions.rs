@@ -23,6 +23,7 @@ actions!(
         OpenFolder,
         Save,
         SaveAs,
+        SaveAll,
         Revert,
         Reload,
         CloseTab,
@@ -64,6 +65,8 @@ actions!(
         FocusNextPane,
         FocusPreviousPane,
         CommandPalette,
+        AppMenu,
+        AppMenuAlt,
         QuickOpen,
         GoToHeading,
         ToggleSidebar,
@@ -166,6 +169,7 @@ pub fn defaults() -> Vec<Binding> {
         b!("open_folder", OpenFolder, "cmd-shift-o", "ctrl-shift-o"),
         b!("save", Save, family::SAVE.mac, family::SAVE.win),
         b!("save_as", SaveAs, "cmd-shift-s", "ctrl-shift-s"),
+        b!("save_all", SaveAll, "cmd-alt-s", "ctrl-alt-s"),
         b!("reload", Reload, "cmd-r", "ctrl-r"),
         b!(
             "close_tab",
@@ -262,6 +266,9 @@ pub fn defaults() -> Vec<Binding> {
             "cmd-shift-p",
             "ctrl-shift-space"
         ),
+        b!("app_menu", AppMenu, "f10", "f10"),
+        // Alt on its own, as Windows apps have it. On a Mac the key types.
+        b!("app_menu_alt", AppMenuAlt, "", "alt"),
         b!("quick_open", QuickOpen, "cmd-p", "ctrl-p"),
         b!("find_in_files", FindInFiles, "cmd-shift-f", "ctrl-shift-f"),
         b!("go_to_heading", GoToHeading, "cmd-shift-.", "ctrl-shift-."),

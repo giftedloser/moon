@@ -66,6 +66,10 @@ Use Save when you want a separate text file.
 Closing Moon keeps a recovery copy. Your files change when you choose Save,
 or when you explicitly turn on autosave.
 
+**The menu** (☰ at the right end of the title bar, F10 or Alt). File, Edit,
+View, Go and Help, with each command's shortcut. Right-click the title bar to
+choose which buttons it shows, and a tab for that document's commands.
+
 **The sidebar** (Ctrl+B). Pinned (drag to reorder), In Progress, Recent (in the
 order you used them) and your folders, for documents or for text.
 Removing anything only removes it from the sidebar.
@@ -122,12 +126,14 @@ current theme's colours. HTML prints (and saves PDFs) from its own engine.
 | Code ↔ render | Ctrl+E | ⌘E |
 | Split code and render | Ctrl+\\ | ⌘\\ |
 | Command palette | Ctrl+Shift+P | ⌘⇧P |
+| Menu | F10 or Alt | F10 |
 | Open a document by name | Ctrl+P | ⌘P |
 | Sidebar | Ctrl+B | ⌘B |
 | Outline | Ctrl+Alt+O | ⌘⌥O |
 | New tab / new Markdown | Ctrl+T or Ctrl+N / Ctrl+Alt+N | ⌘T or ⌘N / ⌘⌥N |
 | Open file / folder | Ctrl+O / Ctrl+Shift+O | ⌘O / ⌘⇧O |
 | Save / save as | Ctrl+S / Ctrl+Shift+S | ⌘S / ⌘⇧S |
+| Save all | Ctrl+Alt+S | ⌘⌥S |
 | Find / replace | Ctrl+F / Ctrl+H | ⌘F / ⌘⌥F |
 | Find in files | Ctrl+Shift+F | ⌘⇧F |
 | Sort lines / join lines | F9 / Ctrl+J | F9 / ⌘J |

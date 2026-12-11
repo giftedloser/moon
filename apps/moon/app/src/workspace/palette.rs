@@ -140,6 +140,7 @@ pub fn commands() -> Vec<Item> {
         cmd!("Open folder…", Folder, Some("open_folder"), OpenFolder),
         cmd!("Save", Save, Some("save"), Save),
         cmd!("Save as…", Save, Some("save_as"), SaveAs),
+        cmd!("Save all", Save, Some("save_all"), SaveAll),
         cmd!("Revert to saved", Refresh, Some("reload"), Revert),
         cmd!("Close tab", Close, Some("close_tab"), CloseTab),
         cmd!(

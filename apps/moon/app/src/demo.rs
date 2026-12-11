@@ -1,6 +1,7 @@
 //! Dev hook for screenshots and recordings: `MOON_DEMO="palette;type:ember;wait:800"`
 //! drives the window through steps after it opens. Steps are separated by `;`.
-//! section:keys shows a settings section.
+//! section:keys shows a settings section, and menu:File/Open recent the
+//! app menu with those submenus open.
 
 use crate::{actions::*, workspace::Workspace};
 use gpui::{Action, App};
@@ -65,6 +66,10 @@ pub fn run(cx: &mut App) {
                         ws.demo_type(text, window, cx);
                     } else if let Some(name) = step.strip_prefix("section:") {
                         ws.show_settings_section(name, cx);
+                    } else if let Some(path) = step.strip_prefix("menu:") {
+                        ws.toggle_app_menu(window, cx);
+                        let path: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+                        univrs_ui::menu::open_path(ws, &path, cx);
                     } else if let Some(a) = action(&step) {
                         window.dispatch_action(a, cx);
                     }

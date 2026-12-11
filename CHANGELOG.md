@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- An icon that's on takes the theme's accent, with no shaded box behind it.
+- A menu button (☰) at the right end of the title bar: File, Edit, View, Go and Help, with every command's shortcut beside it. F10 or Alt opens it from the keyboard.
+- Save all (Ctrl+Alt+S) writes every open file with changes. A file that changed on disk asks first.
+- Right-click a tab for that document's commands, and the title bar or any of its buttons to choose which ones show. The menu and Settings buttons are never both hidden.
+
 ## 0.5.2 (2026-12-10)
 
 ### Changed

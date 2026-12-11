@@ -17,6 +17,15 @@ use moon_text::Encoding;
 use std::path::{Path, PathBuf};
 use univrs_ui::ButtonKind;
 
+/// The file changed outside Moon since this document was opened.
+pub fn newer_on_disk(d: &Doc, path: &Path) -> bool {
+    let newer = match (d.disk_mtime, files::modified(path)) {
+        (Some(k), Some(n)) => files::millis(n) > files::millis(k) + 1000,
+        _ => false,
+    };
+    newer || d.conflict
+}
+
 impl Workspace {
     /// Open a file, or switch to its tab. Files you pick become roots in
     /// the sidebar; unsaved edits from before (a closed tab, a crash) come
@@ -280,20 +289,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !force {
-            let (known, conflict) = {
-                let d = doc.read(cx);
-                (d.disk_mtime, d.conflict)
-            };
-            let now = files::modified(&path);
-            let newer = match (known, now) {
-                (Some(k), Some(n)) => files::millis(n) > files::millis(k) + 1000,
-                _ => false,
-            };
-            if newer || conflict {
-                let d2 = doc.clone();
-                let p2 = path.clone();
-                self.show_dialog(
+        if !force && newer_on_disk(doc.read(cx), &path) {
+            let d2 = doc.clone();
+            let p2 = path.clone();
+            self.show_dialog(
                     "Overwrite newer file?",
                     "This file changed outside Moon since you opened it. Saving replaces the newer version on disk.",
                     vec![button("Overwrite", ButtonKind::Danger, move |this, w, cx| {
@@ -302,8 +301,7 @@ impl Workspace {
                     window,
                     cx,
                 );
-                return;
-            }
+            return;
         }
         // A Windows-1252 file that now holds characters that encoding has
         // no byte for is saved as UTF-8: never as `?` in their place.

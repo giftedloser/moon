@@ -13,6 +13,32 @@ pub const TITLEBAR_H: f32 = 34.0;
 pub const TAB_COLUMN_W: f32 = 190.0;
 const TAB_MIN_W: f32 = 96.0;
 
+/// The buttons that can be hidden, in the order the bar shows them.
+pub const BUTTONS: &[(&str, &str)] = &[
+    ("view", "View switch"),
+    ("sidebar", "Library"),
+    ("outline", "Outline"),
+    ("split", "Split"),
+    ("palette", "Command palette"),
+    ("settings", "Settings"),
+    ("menu", "Menu"),
+];
+
+/// The space kept after the last button.
+const ACTIONS_END: f32 = 8.0;
+
+/// Where the app menu hangs from: the right corner of its button, which is
+/// the last one before the caption buttons.
+pub fn menu_corner(window: &Window) -> gpui::Point<gpui::Pixels> {
+    let caption = if cfg!(target_os = "macos") {
+        0.0
+    } else {
+        ui::chrome::CAPTION_W
+    };
+    let right = f32::from(window.viewport_size().width) - caption - ACTIONS_END;
+    gpui::point(px(right), px(TITLEBAR_H - 2.0))
+}
+
 /// `~/…` for paths in the home folder.
 pub fn short_path(p: &Path) -> String {
     if let Some(home) = dirs::home_dir() {
@@ -30,11 +56,6 @@ pub fn render(
 ) -> impl IntoElement {
     let p = ui::palette(cx);
     let mac = cfg!(target_os = "macos");
-    let leading = if mac && !window.is_fullscreen() {
-        80.0
-    } else {
-        10.0
-    };
     let display = ui::display_font(cx);
 
     let settings = cx.global::<AppState>().settings.clone();
@@ -69,15 +90,23 @@ pub fn render(
     let vertical_tabs = settings.tab_position == "left";
     let viewport = f32::from(window.viewport_size().width);
     let narrow = viewport < 720.0;
-    let vis = |id: &str| !settings.hidden_buttons.iter().any(|h| h == id);
+    let vis = |id: &str| univrs_core::buttons::shown(&settings.hidden_buttons, id);
+    let menu_button = vis("menu");
+    // No tip over an open menu.
+    let tips = !ui::menu::is_open(ws);
+    let leading = if mac && !window.is_fullscreen() {
+        80.0
+    } else {
+        10.0
+    };
     let panels_any = vis("sidebar") || vis("outline");
-    let tools_any = vis("split") || vis("palette") || vis("settings");
+    let tools_any = vis("split") || vis("palette") || vis("settings") || menu_button;
     let switch = ws
         .active_tab()
         .filter(|_| vis("view"))
         .and_then(|t| t.doc.read(cx).kind.renders().then_some(t.view));
     // When the whole strip doesn't fit, always show the active document.
-    let toolbar_buttons = ["sidebar", "outline", "split", "palette", "settings"]
+    let toolbar_buttons = ["sidebar", "outline", "split", "palette", "settings", "menu"]
         .into_iter()
         .filter(|id| vis(id))
         .count() as f32;
@@ -138,11 +167,18 @@ pub fn render(
                            make: fn() -> Box<dyn gpui::Action>,
                            cx: &mut Context<Workspace>| {
             ui::icon_button(id, icon, current == view, cx)
-                .tooltip(ui::tip_for(label, binding, cx))
+                .when(tips, |d| d.tooltip(ui::tip_for(label, binding, cx)))
                 .on_click(move |_, w, cx| w.dispatch_action(make(), cx))
         };
         div()
             .occlude()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|ws, ev: &gpui::MouseDownEvent, w, cx| {
+                    ws.titlebar_menu(ev.position, w, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .flex()
             .items_center()
             .gap(px(2.))
@@ -180,21 +216,32 @@ pub fn render(
     // button is lit while it's open, as Orbit's are.
     let actions = div()
         .occlude()
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|ws, ev: &gpui::MouseDownEvent, w, cx| {
+                ws.titlebar_menu(ev.position, w, cx);
+                cx.stop_propagation();
+            }),
+        )
         .flex()
         .items_center()
         .gap(px(2.))
-        .pr(px(8.))
+        .pr(px(ACTIONS_END))
         .when(vis("sidebar"), |d| {
             d.child(
                 ui::icon_button("tb-sidebar", Icon::Sidebar, dock.library.is_some(), cx)
-                    .tooltip(ui::tip_for(library_button, "toggle_sidebar", cx))
+                    .when(tips, |d| {
+                        d.tooltip(ui::tip_for(library_button, "toggle_sidebar", cx))
+                    })
                     .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleSidebar), cx)),
             )
         })
         .when(vis("outline"), |d| {
             d.child(
                 ui::icon_button("tb-outline", Icon::Outline, dock.outline.is_some(), cx)
-                    .tooltip(ui::tip_for(outline_button, "toggle_outline", cx))
+                    .when(tips, |d| {
+                        d.tooltip(ui::tip_for(outline_button, "toggle_outline", cx))
+                    })
                     .on_click(|_, w, cx| w.dispatch_action(Box::new(ToggleOutline), cx)),
             )
         })
@@ -204,26 +251,40 @@ pub fn render(
         .when(vis("split"), |d| {
             d.child(
                 ui::icon_button("tb-split", Icon::SplitRight, ws.split.is_some(), cx)
-                    .tooltip(ui::tip_for(
-                        "Split: a new document in a new pane",
-                        "split",
-                        cx,
-                    ))
+                    .when(tips, |d| {
+                        d.tooltip(ui::tip_for(
+                            "Split: a new document in a new pane",
+                            "split",
+                            cx,
+                        ))
+                    })
                     .on_click(|_, w, cx| w.dispatch_action(Box::new(Split), cx)),
             )
         })
         .when(vis("palette"), |d| {
             d.child(
                 ui::icon_button("tb-palette", Icon::Command, false, cx)
-                    .tooltip(ui::tip_for("Command palette", "command_palette", cx))
+                    .when(tips, |d| {
+                        d.tooltip(ui::tip_for("Command palette", "command_palette", cx))
+                    })
                     .on_click(|_, w, cx| w.dispatch_action(Box::new(CommandPalette), cx)),
             )
         })
         .when(vis("settings"), |d| {
             d.child(
                 ui::icon_button("tb-settings", Icon::Settings, false, cx)
-                    .tooltip(ui::tip_for("Settings", "open_settings", cx))
+                    .when(tips, |d| {
+                        d.tooltip(ui::tip_for("Settings", "open_settings", cx))
+                    })
                     .on_click(|_, w, cx| w.dispatch_action(Box::new(OpenSettings), cx)),
+            )
+        })
+        .when(menu_button, |d| {
+            let open = ui::menu::is_app_open(ws);
+            d.child(
+                ui::icon_button("tb-menu", Icon::Menu, open, cx)
+                    .when(!open, |b| b.tooltip(ui::tip_for("Menu", "app_menu", cx)))
+                    .on_click(cx.listener(|ws, _, w, cx| ws.toggle_app_menu(w, cx))),
             )
         });
 
@@ -242,6 +303,13 @@ pub fn render(
                 }
             })
         })
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|ws, ev: &gpui::MouseDownEvent, w, cx| {
+                ws.titlebar_menu(ev.position, w, cx);
+                cx.stop_propagation();
+            }),
+        )
         .child(div().w(px(leading)).flex_none())
         .child(
             div()
@@ -367,12 +435,22 @@ pub fn tab_element(
                 .text_color(p.fg_dim)
                 .hover(|s| s.bg(p.hover).text_color(p.fg_muted))
         })
-        .tooltip(tip.build())
+        // No tip over an open menu.
+        .when(!ui::menu::is_open(ws), |d| d.tooltip(tip.build()))
         .on_mouse_down(
             MouseButton::Middle,
             cx.listener(move |this, _, w, cx| {
                 if let Some(ix) = this.tabs.iter().position(|t| t.id == id) {
                     this.close_tab(ix, w, cx);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, ev: &gpui::MouseDownEvent, w, cx| {
+                cx.stop_propagation();
+                if let Some(ix) = this.tabs.iter().position(|t| t.id == id) {
+                    this.tab_menu(ix, ev.position, w, cx);
                 }
             }),
         )
