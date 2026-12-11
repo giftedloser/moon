@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 (2026-12-11)
 
 - An icon that's on takes the theme's accent, with no shaded box behind it.
 - A menu button (☰) at the right end of the title bar: File, Edit, View, Go and Help, with every command's shortcut beside it. F10 or Alt opens it from the keyboard.
