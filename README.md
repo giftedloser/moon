@@ -1,4 +1,4 @@
-<a href="https://loserlabs.dev/moon"><img src="apps/moon/assets/brand/card.png" width="100%" alt="Moon: a Markdown and HTML editor with a real render built in. Rust, GPUI." /></a>
+<a href="https://loserlabs.dev/moon"><img src="apps/moon/assets/brand/card.webp" width="100%" alt="Moon: an editor that shows you the page while you write it. Windows, macOS." /></a>
 
 <p align="center">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-A9C7C0?style=flat-square&labelColor=0A0B0D">
