@@ -4,6 +4,7 @@
 
 use crate::files::Kind;
 use pulldown_cmark::{html, Parser};
+use std::path::Path;
 use univrs_ui::Palette;
 
 fn css_color(c: gpui::Hsla) -> String {
@@ -23,18 +24,44 @@ fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// An address as a browser reads it: it drops tabs and line breaks, and the
+/// spaces around it.
+fn plain(url: &str) -> String {
+    let url: String = url.chars().filter(|c| !c.is_control()).collect();
+    url.trim().to_string()
+}
+
 /// A link worth keeping in an exported page.
 fn safe_link(url: &str) -> bool {
-    let l = url.trim().to_ascii_lowercase();
+    let l = plain(url).to_ascii_lowercase();
     l.starts_with("http://")
         || l.starts_with("https://")
         || l.starts_with("mailto:")
         || l.starts_with('#')
-        || (!l.contains(':') && !l.starts_with("//"))
+        || crate::files::safe_relative(&l).is_some()
 }
 
-/// A complete HTML page for a Markdown or text document.
+/// A complete HTML page for a Markdown or text document. Its pictures stay
+/// beside it.
 pub fn page(title: &str, kind: Kind, source: &str, p: &Palette, reading_width: f32) -> String {
+    // Only from beside the document: a page that opens anywhere shouldn't
+    // call out to the network, or to a `\\host` share.
+    let beside = |url: &str| {
+        let url = plain(url);
+        crate::files::safe_relative(&url).map(|_| url)
+    };
+    build(title, kind, source, p, reading_width, &beside)
+}
+
+/// `picture` gives the address to show each picture from, or none.
+fn build(
+    title: &str,
+    kind: Kind,
+    source: &str,
+    p: &Palette,
+    reading_width: f32,
+    picture: &dyn Fn(&str) -> Option<String>,
+) -> String {
     let body = match kind {
         Kind::Markdown => {
             let mut out = String::new();
@@ -61,8 +88,6 @@ pub fn page(title: &str, kind: Kind, source: &str, p: &Palette, reading_width: f
                         title,
                         id,
                     }),
-                    // Images only from beside the document: a page that opens
-                    // anywhere shouldn't call out to the network.
                     pulldown_cmark::Event::Start(pulldown_cmark::Tag::Image {
                         link_type,
                         dest_url,
@@ -70,11 +95,7 @@ pub fn page(title: &str, kind: Kind, source: &str, p: &Palette, reading_width: f
                         id,
                     }) => pulldown_cmark::Event::Start(pulldown_cmark::Tag::Image {
                         link_type,
-                        dest_url: if !dest_url.contains(':') && !dest_url.starts_with("//") {
-                            dest_url
-                        } else {
-                            "".into()
-                        },
+                        dest_url: picture(&dest_url).unwrap_or_default().into(),
                         title,
                         id,
                     }),
@@ -83,7 +104,9 @@ pub fn page(title: &str, kind: Kind, source: &str, p: &Palette, reading_width: f
             html::push_html(&mut out, events);
             out
         }
-        _ => source
+        // Printed from its code.
+        Kind::Html => format!("<pre><code>{}</code></pre>", escape(source)),
+        Kind::Text => source
             .split("\n\n")
             .map(|para| format!("<p>{}</p>", escape(para).replace('\n', "<br>")))
             .collect::<Vec<_>>()
@@ -125,7 +148,17 @@ th {{ background: {code_bg}; }}
 img {{ max-width: 100%; border-radius: 8px; }}
 hr {{ border: 0; border-top: 1px solid {line}; margin: 2em 0; }}
 input[type=checkbox] {{ accent-color: {accent}; }}
-@media print {{ body {{ background: #fff; color: #111; }} main {{ margin: 0 auto; }} a {{ color: #111; }} }}
+@media print {{
+  :root {{ color-scheme: light; }}
+  body {{ background: #fff; color: #111; font-size: 11.5pt; line-height: 1.55; }}
+  main {{ max-width: none; margin: 0; padding: 0; }}
+  a, blockquote {{ color: #111; }}
+  h1, h2, th, td, pre {{ border-color: #bbb; }}
+  h1, h2, h3, h4, h5, h6 {{ break-after: avoid; }}
+  code, pre, th {{ background: #f3f3f3; }}
+  pre {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
+  tr, img {{ break-inside: avoid; }}
+}}
 </style>
 </head>
 <body>
@@ -141,9 +174,110 @@ input[type=checkbox] {{ accent-color: {accent}; }}
     )
 }
 
+/// A path as a `file:` address.
+pub fn file_url(path: &Path) -> String {
+    let mut url = String::from("file:///");
+    for b in path.to_string_lossy().trim_start_matches('/').bytes() {
+        match b {
+            b'\\' => url.push('/'),
+            b'/' | b':' | b'-' | b'_' | b'.' | b'~' => url.push(b as char),
+            b if b.is_ascii_alphanumeric() => url.push(b as char),
+            b => url.push_str(&format!("%{b:02X}")),
+        }
+    }
+    url
+}
+
+/// A picture beside the document in `folder`, as an address that holds it.
+fn embedded(folder: &Path, url: &str) -> Option<String> {
+    use base64::Engine;
+    let file = url.split(['?', '#']).next()?;
+    let file = crate::render::view::percent_decode(file);
+    let mime = crate::render::serve::mime_for(&file);
+    if !mime.starts_with("image/") {
+        return None;
+    }
+    let bytes = crate::render::serve::read_inside(folder, &file)?;
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:{mime};base64,{data}"))
+}
+
+/// `page` for the printer: it carries the pictures beside the document in
+/// `folder`, so it needs nothing else from disk or network, and opens the
+/// print dialog itself. `nonce` lets only that one script run.
+pub fn print_page(
+    title: &str,
+    kind: Kind,
+    source: &str,
+    p: &Palette,
+    folder: Option<&Path>,
+    nonce: &str,
+) -> String {
+    let folder = folder.and_then(|f| crate::files::canonical(f).ok());
+    let picture = |url: &str| embedded(folder.as_ref()?, url);
+    // The first of each is the page's own: its text comes after, escaped.
+    build(title, kind, source, p, 760.0, &picture)
+        .replacen(
+            "img-src 'self' data:",
+            &format!("img-src data:; script-src 'nonce-{nonce}'"),
+            1,
+        )
+        .replacen(
+            "</head>",
+            &format!(
+                "<script nonce=\"{nonce}\">addEventListener(\"load\", () => print());</script>\n</head>"
+            ),
+            1,
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn printing_carries_pictures_and_runs_only_its_own_script() {
+        let p = Palette::from_theme(&univrs_core::theme::builtin()[0], 1.0);
+        let root = std::env::temp_dir().join(format!("moon-pictures-{}", std::process::id()));
+        let folder = root.join("my notes");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a b.png"), b"abc").unwrap();
+        std::fs::write(folder.join("key.txt"), b"abc").unwrap();
+        std::fs::write(root.join("out.png"), b"abc").unwrap();
+        let print =
+            |kind, source: &str| print_page("</head>", kind, source, &p, Some(&folder), "n0");
+        let md = print(Kind::Markdown, "![x](a%20b.png)\n\n<script>x()</script>");
+        assert!(md.contains("src=\"data:image/png;base64,YWJj\""));
+        assert!(!md.contains("file:"));
+        // Nothing outside the folder, that isn't a picture, or elsewhere.
+        for bad in [
+            "../out.png",
+            "key.txt",
+            "\\\\\\\\host\\share\\a.png",
+            "//host/a.png",
+            "&#9;\\\\\\\\host\\a.png",
+            "/&#10;/host/a.png",
+            "file:///C:/a.png",
+            "https://t.example/a.png",
+        ] {
+            for page in [
+                print(Kind::Markdown, &format!("![x](<{bad}>)")),
+                page("t", Kind::Markdown, &format!("![x](<{bad}>)"), &p, 760.0),
+            ] {
+                assert!(!page.contains("data:image"), "{bad}");
+                assert!(!page.contains("host"), "{bad}");
+                assert!(!page.contains("t.example"), "{bad}");
+            }
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(md.contains("script-src 'nonce-n0'"));
+        assert_eq!(md.matches("<script").count(), 1);
+        assert_eq!(md.matches("</head>").count(), 1);
+        // HTML prints as its code, and exports still run nothing.
+        let html = print(Kind::Html, "<p>\n  hi</p>");
+        assert!(html.contains("<pre><code>&lt;p&gt;\n  hi&lt;/p&gt;</code></pre>"));
+        assert!(!page("t", Kind::Text, "a", &p, 760.0).contains("<script"));
+    }
 
     #[test]
     fn markdown_exports_without_raw_html() {

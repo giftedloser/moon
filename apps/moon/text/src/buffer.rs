@@ -100,6 +100,12 @@ impl Buffer {
         slice_cow(self.rope.byte_slice(start..end))
     }
 
+    /// Count Unicode scalars without joining chunks of a long selection.
+    pub fn char_count(&self, range: Range<usize>) -> usize {
+        let end = range.end.min(self.len());
+        self.rope.byte_to_char(end) - self.rope.byte_to_char(range.start.min(end))
+    }
+
     pub fn char_at(&self, offset: usize) -> Option<char> {
         if offset >= self.len() {
             return None;
@@ -194,5 +200,13 @@ mod tests {
         let mut b = Buffer::new("hello world");
         b.apply(&[Edit::new(0..5, "HELLO"), Edit::insert(11, "!")]);
         assert_eq!(b.to_string(), "HELLO world!");
+    }
+
+    #[test]
+    fn counts_across_chunks_and_clamps_ranges() {
+        let b = Buffer::new(&"a🌙é".repeat(4096));
+        assert_eq!(b.char_count(1..usize::MAX), 12287);
+        assert_eq!(b.char_count(1..5), 1);
+        assert_eq!(b.char_count(5..5), 0);
     }
 }

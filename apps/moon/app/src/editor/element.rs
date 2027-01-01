@@ -122,6 +122,44 @@ impl Frame {
         ((row - view_rows / 2.0) * lh).clamp(0.0, self.max_scroll)
     }
 
+    /// How far a drag at `p` is past the edges, in steps to scroll: left
+    /// and up negative, 0 within.
+    pub fn past_edge(&self, p: Point<Pixels>) -> (i32, i32) {
+        let step = |at: Pixels, from: Pixels, to: Pixels| {
+            let by = |out: Pixels| 1 + ((out / self.line_h) as i32).clamp(0, 9);
+            if at < from {
+                -by(from - at)
+            } else if at >= to {
+                by(at - to)
+            } else {
+                0
+            }
+        };
+        let b = self.bounds;
+        let right = self
+            .minimap
+            .as_ref()
+            .map(|m| m.bounds.left())
+            .or(self.scrollbar.map(|(track, _)| track.left()))
+            .unwrap_or(b.right());
+        (
+            step(p.x, b.left() + self.gutter_w, right),
+            step(p.y, b.top(), b.bottom()),
+        )
+    }
+
+    /// How far sideways the rows on screen reach.
+    pub fn max_scroll_x(&self) -> f32 {
+        let widest = self
+            .rows
+            .iter()
+            .map(|r| f32::from(r.shaped.width))
+            .fold(0.0, f32::max);
+        let left = f32::from(self.text_x - self.bounds.left());
+        let room = f32::from(self.bounds.size.width) - left - MINIMAP_W - SCROLLBAR_W;
+        (widest + 40.0 - room).max(0.0)
+    }
+
     /// The document offset under a point.
     pub fn offset_at(&self, pos: Point<Pixels>, buf: &Buffer) -> usize {
         let Some(first) = self.rows.first() else {
@@ -428,6 +466,7 @@ impl gpui::Element for EditorElement {
         // Wrap, glide, clamp and autoscroll.
         let (scroll_y, scroll_x, moving, total_rows, max_scroll) = self.view.update(cx, |v, cx| {
             v.sync_wrap(cols, cx);
+            let was = v.scroll_y;
             let moving = v.step_glide();
             let total = v.wrap.row_count();
             let content = total as f32 * lh + pad_top;
@@ -466,6 +505,10 @@ impl gpui::Element for EditorElement {
             }
             if wrapped {
                 v.scroll_x = 0.0;
+            }
+            // Moved by the keyboard, a jump or a glide: a split view follows.
+            if v.scroll_y != was {
+                cx.emit(super::EditorEvent::Scrolled);
             }
             v.scroll_y = v.scroll_y.clamp(0.0, max_scroll);
             v.target_y = v.target_y.clamp(0.0, max_scroll);
@@ -905,6 +948,15 @@ impl gpui::Element for EditorElement {
             ElementInputHandler::new(bounds, self.view.clone()),
             cx,
         );
+        // Drags carry on outside the editor, where its own handlers go quiet.
+        self.view
+            .update(cx, |v, _| v.painted = std::time::Instant::now());
+        let view = self.view.downgrade();
+        window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, cx| {
+            if phase == gpui::DispatchPhase::Capture {
+                let _ = view.update(cx, |v, cx| v.drag_move(ev, cx));
+            }
+        });
         let frame = &pre.frame;
         let line_h = frame.line_h;
         let text_mask = Bounds::new(

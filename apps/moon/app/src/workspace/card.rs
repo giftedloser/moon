@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{settings::View, state::AppState};
 use gpui::{div, prelude::*, px, AnyElement, App, Context, Window};
-use univrs_ui::{self as ui, icon, Icon};
+use univrs_ui::{self as ui, chrome, icon, Icon};
 
 /// Narrowest a document gets before panels give way.
 const MIN_DOC: f32 = 300.0;
@@ -35,7 +35,7 @@ impl Look {
         Self {
             cards,
             gap,
-            radius: if cards { 10.0 } else { 0.0 },
+            radius: chrome::Spacing::of(gap).radius,
         }
     }
 }
@@ -59,7 +59,8 @@ pub(super) fn layout(
     [library, outline]: [bool; 2],
 ) -> BodyLayout {
     let look = Look::new(cx);
-    let margin = if look.cards { look.gap + 2.0 } else { 0.0 };
+    let spacing = chrome::Spacing::of(look.gap);
+    let margin = spacing.gap;
     let panel_margin = if look.cards { margin } else { 8.0 };
     let divider = if look.cards { look.gap } else { 1.0 };
     let s = &cx.global::<AppState>().settings;
@@ -197,7 +198,7 @@ pub fn render_body(
                 .h_full()
                 .px(px(margin))
                 .pb(px(margin))
-                .when(look.cards, |d| d.pt(px(2.)))
+                .pt(px(chrome::Spacing::of(look.gap).top))
                 .child(main),
         )
         .children(right_panel)
@@ -411,13 +412,25 @@ fn card(
     };
     let content: AnyElement = match view {
         View::Code => editor.clone().into_any_element(),
+        View::Render if rendered.is_some() => div()
+            .size_full()
+            .bg(p.terminal.alpha(0.38))
+            .child(rendered_el(cx))
+            .into_any_element(),
         View::Render => rendered_el(cx),
         View::Split => div()
             .size_full()
             .flex()
             .child(div().flex_1().min_w_0().h_full().child(editor.clone()))
             .child(div().w(px(1.)).h_full().bg(p.line))
-            .child(div().flex_1().min_w_0().h_full().child(rendered_el(cx)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .when(rendered.is_some(), |d| d.bg(p.terminal.alpha(0.58)))
+                    .child(rendered_el(cx)),
+            )
             .into_any_element(),
     };
     let header = show_header.then(|| {
@@ -425,19 +438,36 @@ fn card(
         div()
             .id(("card-header", tab_id))
             .group(group.clone())
-            .h(px(22.))
+            .h(px(26.))
             .flex_none()
             .px(px(10.))
             .flex()
             .items_center()
             .gap(px(7.))
             .border_b_1()
-            .border_color(p.line.opacity(0.7))
+            .when(focused, |d| d.bg(p.accent.opacity(0.055)))
+            .border_color(if focused {
+                p.accent.opacity(0.20)
+            } else {
+                p.line.opacity(0.7)
+            })
             .text_size(px(11.5))
             .when_some(number, |d, n| {
                 d.child(
                     div()
                         .flex_none()
+                        .min_w(px(16.))
+                        .h(px(16.))
+                        .rounded(px(4.))
+                        .flex()
+                        .px(px(3.))
+                        .items_center()
+                        .justify_center()
+                        .bg(if focused {
+                            p.accent.opacity(0.16)
+                        } else {
+                            p.hover
+                        })
                         .font_family(ui::mono_font(cx))
                         .text_size(px(10.5))
                         .text_color(if focused { p.accent } else { p.fg_faint })
@@ -449,7 +479,8 @@ fn card(
             })
             .child(
                 div()
-                    .flex_none()
+                    .min_w_0()
+                    .flex_shrink()
                     .max_w(px(220.))
                     .truncate()
                     .text_color(if focused { p.fg } else { p.fg_dim })
@@ -615,7 +646,11 @@ fn backdrop_layer(
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
     let state = cx.global::<AppState>();
-    let look = univrs_ui::backdrop::Look::new(&state.settings.backdrop, &state.theme);
+    let motion = state.settings.backdrop_motion
+        && univrs_ui::backdrop::moves(&state.settings.backdrop, &state.theme.name);
+    // The ring prints without its glint when it moves, so its key differs.
+    let look = univrs_ui::backdrop::Look::new(&state.settings.backdrop, &state.theme)
+        .map(|l| l.live(motion));
     let strength = state.settings.backdrop_strength;
     for old in std::mem::take(&mut ws.orphaned_images) {
         super::backdrop::release(old, window);
@@ -708,6 +743,11 @@ fn backdrop_layer(
         _ => {}
     }
     let img = img?;
+    let motion = motion
+        && ws
+            .backdrops
+            .get(&tab_id)
+            .is_some_and(|b| b.matches(look, slice));
     let (hidden, moving) = ws
         .backdrops
         .get_mut(&tab_id)
@@ -726,7 +766,7 @@ fn backdrop_layer(
     Some(
         gpui::canvas(
             |_, _, _| (),
-            move |bounds, _, window, _| {
+            move |bounds, _, window, cx| {
                 let s = window.scale_factor();
                 let dev = |v: gpui::Pixels| (f32::from(v) * s).round().max(0.0) as u32;
                 let here = (
@@ -768,6 +808,19 @@ fn backdrop_layer(
                                 false,
                             );
                         });
+                    }
+                    if motion && fits && !resized && (look.moving_ring || !moving) {
+                        // Moon prints one window-wide scene; each card shows its slice.
+                        let frame = gpui::Bounds::new(gpui::point(px(0.), px(0.)), view);
+                        univrs_ui::backdrop::paint_live(
+                            look,
+                            &img,
+                            frame,
+                            bounds,
+                            made_for.window,
+                            window,
+                            cx,
+                        );
                     }
                     window.paint_quad(gpui::fill(bounds, cover).corner_radii(r));
                 });

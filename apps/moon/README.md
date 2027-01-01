@@ -115,7 +115,9 @@ documents. At narrow widths the panes stack and return to their requested
 direction as the window widens.
 
 **Export and print.** Any document exports as one standalone HTML page in the
-current theme's colours. HTML prints (and saves PDFs) from its own engine.
+current theme's colours. **Print** is in the title bar and on Ctrl+Alt+P. HTML
+prints (and saves PDFs) from its own engine; Markdown, text and code open in
+your browser at its print dialog, dark on white with their pictures.
 
 <p align="center"><img src="assets/screenshots/html-split.png" alt="An HTML page in split view: highlighted source beside the live page with its stylesheet, image and script"></p>
 
@@ -164,7 +166,7 @@ pages too.
 ## Themes
 
 Moon and Moon Light pair neutral dark and light surfaces with a lunar teal
-accent and a cratered crescent in the family's halftone style. Every built-in
+accent and an earthrise over cratered ground in the family's halftone style. Every built-in
 theme is here too, and **Import…** in Settings → Themes adds Ghostty, iTerm2 and
 Alacritty schemes, including their code colours, to Moon's own themes folder.
 

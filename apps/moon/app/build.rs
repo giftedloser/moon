@@ -7,7 +7,7 @@ fn main() {
             let mut res = winresource::WindowsResource::new();
             res.set_icon("../assets/icon/moon.ico");
             res.set("ProductName", "Moon");
-            res.set("FileDescription", "Moon: Markdown, HTML and text");
+            res.set("FileDescription", "Moon");
             if let Err(e) = res.compile() {
                 println!("cargo:warning=could not embed icon: {e}");
             }

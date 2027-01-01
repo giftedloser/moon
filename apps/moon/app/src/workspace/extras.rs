@@ -26,6 +26,36 @@ pub struct Tour {
     _task: Task<()>,
 }
 
+/// The program that opens web pages: Windows may give `.html` files to
+/// another app, Moon among them.
+#[cfg(windows)]
+fn browser() -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Shell::{AssocQueryStringW, ASSOCSTR_EXECUTABLE};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (scheme, verb) = (wide("https"), wide("open"));
+    let mut exe = [0u16; 1024];
+    let mut len = exe.len() as u32;
+    // SAFETY: the strings end in a zero, and `len` is the buffer's length.
+    let hr = unsafe {
+        AssocQueryStringW(
+            0,
+            ASSOCSTR_EXECUTABLE,
+            scheme.as_ptr(),
+            verb.as_ptr(),
+            exe.as_mut_ptr(),
+            &mut len,
+        )
+    };
+    let end = exe.iter().position(|c| *c == 0)?;
+    let path = PathBuf::from(String::from_utf16_lossy(&exe[..end]));
+    (hr == 0 && path.is_file()).then_some(path)
+}
+
+#[cfg(not(windows))]
+fn browser() -> Option<PathBuf> {
+    None
+}
+
 impl Workspace {
     // ---- export and print ------------------------------------------------
 
@@ -74,27 +104,24 @@ impl Workspace {
         .detach();
     }
 
-    /// HTML prints from its own engine (and its dialog saves PDFs). Markdown
-    /// and text are exported to a page in a private temporary folder and
-    /// opened in your browser to print.
+    /// HTML prints from its own engine (and its dialog saves PDFs). Markdown,
+    /// text and code are written as a page in a private temporary folder,
+    /// which your browser opens at its print dialog.
     pub fn print(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.active_tab() else { return };
-        if let Some(h) = &t.html {
-            if t.view == View::Code {
-                self.notify_toast("Switch to Render to print the page", false, cx);
-                return;
-            }
+        if let Some(h) = t.html.as_ref().filter(|_| t.view != View::Code) {
             h.read(cx).print();
             return;
         }
         let d = t.doc.read(cx);
         let s = cx.global::<AppState>();
-        let page = export::page(
+        let page = export::print_page(
             &d.display_title(),
             d.kind,
             &d.text.text(),
             &s.palette,
-            s.settings.reading_width,
+            d.folder(),
+            &crate::render::serve::token(),
         );
         let dir =
             std::env::temp_dir().join(format!("moon-print-{}", crate::render::serve::token()));
@@ -102,10 +129,14 @@ impl Workspace {
         let written = std::fs::create_dir(&dir)
             .and_then(|_| crate::files::write_private(&path, page.as_bytes()));
         match written {
-            Ok(()) => cx.open_url(&format!(
-                "file:///{}",
-                path.display().to_string().replace('\\', "/")
-            )),
+            Ok(()) => {
+                let url = export::file_url(&path);
+                let opened = browser()
+                    .is_some_and(|b| std::process::Command::new(b).arg(&url).spawn().is_ok());
+                if !opened {
+                    cx.open_url(&url);
+                }
+            }
             Err(e) => self.notify_toast(format!("Couldn't prepare the page: {e}"), true, cx),
         }
     }
@@ -607,7 +638,7 @@ impl Workspace {
             go(
                 "Print…",
                 Some(Icon::Printer),
-                None,
+                Some("print"),
                 || Box::new(PrintDocument),
                 cx,
             ),

@@ -23,6 +23,8 @@ pub struct AppState {
     pub palette: Palette,
     /// Config problems to show (bad TOML and the like).
     pub problems: Vec<String>,
+    /// Windows is in its dark appearance (Follow Windows reads it).
+    pub system_dark: bool,
     settings_mtime: Option<SystemTime>,
     themes_stamp: (Option<SystemTime>, usize),
     morph: Option<Morph>,
@@ -53,12 +55,13 @@ fn load_themes() -> ThemeRegistry {
 }
 
 impl AppState {
-    pub fn load() -> Self {
+    /// `dark`: Windows is in its dark appearance now.
+    pub fn load(dark: bool) -> Self {
         let (settings, err) = Settings::load();
         let themes = load_themes();
         let mut problems: Vec<String> = err.into_iter().collect();
         problems.extend(themes.errors.iter().cloned());
-        let theme = resolve_theme(&themes, &settings);
+        let theme = resolve_theme(&themes, &settings, dark);
         let palette = Palette::from_theme(&theme, settings.background_opacity);
         Self {
             settings,
@@ -66,6 +69,7 @@ impl AppState {
             theme,
             palette,
             problems,
+            system_dark: dark,
             settings_mtime: mtime(&settings::settings_file()),
             themes_stamp: themes_stamp(),
             morph: None,
@@ -74,7 +78,7 @@ impl AppState {
     }
 
     fn rebuild_theme(&mut self) {
-        self.theme = resolve_theme(&self.themes, &self.settings);
+        self.theme = resolve_theme(&self.themes, &self.settings, self.system_dark);
         let target = Palette::from_theme(&self.theme, self.settings.background_opacity);
         self.morph_to(target);
     }
@@ -101,13 +105,27 @@ impl AppState {
         let state = cx.global_mut::<AppState>();
         let theme = match name {
             Some(n) => state.themes.get(n).with_accent(state.settings.accent),
-            None => resolve_theme(&state.themes, &state.settings),
+            None => resolve_theme(&state.themes, &state.settings, state.system_dark),
         };
         state.theme = theme;
         let target = Palette::from_theme(&state.theme, state.settings.background_opacity);
         state.morph_to(target);
         cx.refresh_windows();
         Self::drive_morph(cx);
+    }
+
+    /// Windows went dark or light: Follow Windows switches theme.
+    pub fn system_appearance(cx: &mut App, dark: bool) {
+        let state = cx.global_mut::<AppState>();
+        if state.system_dark == dark {
+            return;
+        }
+        state.system_dark = dark;
+        if state.settings.follow_system {
+            state.rebuild_theme();
+            cx.refresh_windows();
+            Self::drive_morph(cx);
+        }
     }
 
     /// Run a pending morph to its end, repainting every window.
@@ -188,7 +206,14 @@ impl AppState {
             state.problems.retain(|p| !p.starts_with("settings.toml"));
             match err {
                 Some(e) => state.problems.push(e),
-                None => state.settings = settings,
+                None => {
+                    let keys = settings.keybindings != state.settings.keybindings;
+                    state.settings = settings;
+                    if keys {
+                        let kb = state.settings.keybindings.clone();
+                        crate::actions::bind_keys(cx, &kb);
+                    }
+                }
             }
             changed = true;
         }
@@ -200,7 +225,13 @@ impl AppState {
     }
 }
 
-/// The theme to show: Moon's own choice.
-fn resolve_theme(themes: &ThemeRegistry, s: &Settings) -> Theme {
-    themes.get(&s.theme).with_accent(s.accent)
+/// The theme to show: Moon's own choice, or with Follow Windows on, the
+/// light or dark theme for the Windows appearance.
+fn resolve_theme(themes: &ThemeRegistry, s: &Settings, dark: bool) -> Theme {
+    let name = match (s.follow_system, dark) {
+        (false, _) => &s.theme,
+        (true, true) => &s.dark_theme,
+        (true, false) => &s.light_theme,
+    };
+    themes.get(name).with_accent(s.accent)
 }

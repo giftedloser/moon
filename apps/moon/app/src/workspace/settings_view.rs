@@ -8,12 +8,10 @@ use crate::{
     settings::{config_dir, settings_file, CaretShape, Settings, View},
     state::AppState,
 };
-use gpui::{div, prelude::*, px, AnyElement, App, Context, KeyDownEvent, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, Context, Keystroke, SharedString, Window};
 use univrs_core::Rgb;
 use univrs_ui::{
-    self as ui,
-    backdrop::Scene,
-    form, hsla, icon,
+    self as ui, backdrop, chrome, form, hsla,
     input::{InputEvent, TextInput},
     ButtonKind, Icon,
 };
@@ -33,26 +31,13 @@ pub enum Section {
 
 const SECTIONS: &[(Section, &str, &str, Icon)] = &[
     (Section::Themes, "nav-themes", "Themes", Icon::Palette),
-    (Section::Text, "nav-text", "Text", Icon::Keyboard),
+    (Section::Layout, "nav-layout", "Layout", Icon::Sidebar),
     (Section::Editor, "nav-editor", "Editor", Icon::Code),
     (Section::Reading, "nav-reading", "Reading", Icon::Eye),
-    (Section::Layout, "nav-layout", "Layout", Icon::Sidebar),
-    (Section::Documents, "nav-docs", "Documents", Icon::FileText),
+    (Section::Documents, "nav-docs", "Documents", Icon::Folder),
+    (Section::Text, "nav-text", "Text", Icon::FileText),
     (Section::Keys, "nav-keys", "Keys", Icon::Command),
     (Section::About, "nav-about", "About", Icon::Moon),
-];
-
-/// The shared accent swatches.
-const ACCENTS: &[(u32, &str)] = &[
-    (0xe7975f, "Copper"),
-    (0xff7a45, "Ember"),
-    (0xf2c94c, "Gold"),
-    (0xb5d36a, "Lime"),
-    (0x5eead4, "Mint"),
-    (0x7cc4ff, "Sky"),
-    (0xa78bfa, "Violet"),
-    (0xf472b6, "Rose"),
-    (0xf2f2f2, "Chalk"),
 ];
 
 /// What the settings card keeps between frames.
@@ -83,8 +68,9 @@ fn toggle(
     f: impl Fn(&mut Settings) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let sw = ui::switch(id, on, cx).on_click(move |_, _, cx| set(cx, |s| f(s)));
-    form::row(label, hint, sw, cx).into_any_element()
+    form::toggle_row(id, label, hint, on, cx)
+        .on_click(move |_, _, cx| set(cx, |s| f(s)))
+        .into_any_element()
 }
 
 fn stepper(
@@ -216,23 +202,28 @@ impl Workspace {
         cx.notify();
     }
 
-    fn settings_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.settings.recording else {
-            return;
+    /// The keys for the shortcut being recorded, before they can run what
+    /// they are bound to now. False when nothing is being recorded.
+    pub(super) fn record_key(
+        &mut self,
+        ks: &Keystroke,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(name) = self.settings.recording.filter(|_| self.settings.open) else {
+            return false;
         };
-        let ks = &ev.keystroke;
         if ks.key == "escape" && !ks.modifiers.modified() {
             self.settings.recording = None;
-            cx.stop_propagation();
             cx.notify();
-            return;
+            return true;
         }
         // A lone modifier is the start of a chord, not the chord.
         if matches!(
             ks.key.as_str(),
             "shift" | "control" | "alt" | "platform" | "function" | ""
         ) {
-            return;
+            return true;
         }
         let mut parts: Vec<String> = Vec::new();
         if ks.modifiers.control {
@@ -262,8 +253,8 @@ impl Workspace {
         let kb = cx.global::<AppState>().settings.keybindings.clone();
         actions::bind_keys(cx, &kb);
         self.settings.recording = None;
-        cx.stop_propagation();
         cx.notify();
+        true
     }
 }
 
@@ -313,61 +304,63 @@ fn import_themes(cx: &mut Context<Workspace>) {
     .detach();
 }
 
-/// A theme as a card: a few lines of Markdown in its colours.
+/// A theme as the family's card: Moon's mark and name in its colours.
+/// Picking one turns Follow Windows off.
 fn theme_card(t: &univrs_core::theme::Theme, active: bool, cx: &App) -> AnyElement {
-    let c = |r: Rgb| hsla(r);
-    let n = &t.terminal.normal;
-    let sample = div()
-        .h(px(52.))
-        .px(px(8.))
-        .py(px(7.))
-        .flex()
-        .flex_col()
-        .gap(px(3.))
-        .bg(c(t.terminal.background))
-        .font_family(ui::mono_font(cx))
-        .text_size(px(10.))
-        .child(
-            div()
-                .flex()
-                .gap(px(5.))
-                .child(div().text_color(c(t.ui.accent)).child("#"))
-                .child(div().text_color(c(t.terminal.foreground)).child("Notes"))
-                .child(div().text_color(c(n[4])).child("[link]")),
-        )
-        .child(
-            div()
-                .flex()
-                .gap(px(6.))
-                .child(div().text_color(c(n[2])).child("- [x]"))
-                .child(div().text_color(c(t.terminal.foreground)).child("draft"))
-                .child(div().text_color(c(n[5])).child("`code`")),
-        )
-        .child(
-            div().flex().gap(px(2.)).children(
-                n.iter()
-                    .map(|col| div().w(px(12.)).h(px(4.)).rounded(px(1.)).bg(c(*col))),
-            ),
-        );
     let name = t.name.clone();
-    form::theme_card(
-        name.clone(),
-        active,
-        sample,
-        form::CardColors {
-            accent: c(t.ui.accent),
-            panel: c(t.ui.panel),
-            fg: c(t.ui.fg),
-        },
+    form::brand_card(t, active, Icon::Moon, "Moon", cx)
+        .on_click(move |_, _, cx| {
+            let n = name.clone();
+            set(cx, |s| {
+                s.theme = n;
+                s.follow_system = false;
+            })
+        })
+        .into_any_element()
+}
+
+/// The theme Follow Windows uses by day (`light`) or by night.
+fn paired_theme(light: bool, cx: &App) -> AnyElement {
+    let state = cx.global::<AppState>();
+    let s = &state.settings;
+    let name = if light { &s.light_theme } else { &s.dark_theme }.clone();
+    let names: Vec<String> = state
+        .themes
+        .themes
+        .iter()
+        .filter(|t| t.light == light)
+        .map(|t| t.name.clone())
+        .collect();
+    let pick = move |s: &mut Settings, by: isize| {
+        if names.is_empty() {
+            return;
+        }
+        let now = if light { &s.light_theme } else { &s.dark_theme };
+        let at = names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(now))
+            .unwrap_or(0) as isize;
+        let next = names[(at + by).rem_euclid(names.len() as isize) as usize].clone();
+        if light {
+            s.light_theme = next;
+        } else {
+            s.dark_theme = next;
+        }
+    };
+    let back = pick.clone();
+    row(
+        if light { "Light theme" } else { "Dark theme" },
+        None,
+        stepper_with(
+            if light { "light-theme" } else { "dark-theme" },
+            name,
+            ("‹", "›"),
+            move |s| back(s, -1),
+            move |s| pick(s, 1),
+            cx,
+        ),
         cx,
     )
-    .on_click(move |_, _, cx| {
-        let n = name.clone();
-        set(cx, |s| {
-            s.theme = n;
-        })
-    })
-    .into_any_element()
 }
 
 fn themes(ws: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
@@ -376,6 +369,7 @@ fn themes(ws: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
     let s = state.settings.clone();
     let all = state.themes.themes.clone();
     let current = state.theme.name.clone();
+    let theme = state.theme.clone();
 
     let originals = univrs_core::theme::univrs_themes(&all, univrs_core::theme::ThemeApp::Moon);
     let community: Vec<String> = univrs_core::theme_import::popular()
@@ -398,9 +392,10 @@ fn themes(ws: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         cx,
     );
 
-    // Backdrop: on or off, which scene, how strongly it shows.
+    // Backdrop: on or off, which scene, how strongly it shows, and whether
+    // its light moves.
     let on = s.backdrop != "off";
-    let mut backdrop = div().flex().flex_col().child(toggle(
+    let mut backdrop_rows = div().flex().flex_col().child(toggle(
         "backdrop",
         "Backdrop",
         Some("A dithered scene behind every document, painted in the theme's colours."),
@@ -415,19 +410,8 @@ fn themes(ws: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
         cx,
     ));
     if on {
-        fn step(current: &str, by: isize) -> String {
-            let all: Vec<&str> = std::iter::once("theme")
-                .chain(std::iter::once(Scene::Moon.name()))
-                .chain(Scene::ALL.iter().map(|sc| sc.name()))
-                .collect();
-            let at = all.iter().position(|n| *n == current).unwrap_or(0) as isize;
-            all[(at + by).rem_euclid(all.len() as isize) as usize].to_string()
-        }
-        let (label, hint) = match Scene::from_name(&s.backdrop) {
-            Some(sc) => (sc.label(), None),
-            None => ("Theme", Some(Scene::for_theme(&current).label())),
-        };
-        backdrop = backdrop
+        let (label, hint) = backdrop::scene_label(&s.backdrop, &current);
+        backdrop_rows = backdrop_rows
             .child(row(
                 "Scene",
                 hint,
@@ -435,8 +419,8 @@ fn themes(ws: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                     "backdrop-scene",
                     label.into(),
                     ("‹", "›"),
-                    |s| s.backdrop = step(&s.backdrop, -1),
-                    |s| s.backdrop = step(&s.backdrop, 1),
+                    |s| s.backdrop = backdrop::step_scene(&s.backdrop, -1),
+                    |s| s.backdrop = backdrop::step_scene(&s.backdrop, 1),
                     cx,
                 ),
                 cx,
@@ -447,110 +431,69 @@ fn themes(ws: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 stepper(
                     "backdrop-strength",
                     format!("{:.0}%", s.backdrop_strength * 100.0),
-                    |s| s.backdrop_strength = ((s.backdrop_strength - 0.05) * 20.0).round() / 20.0,
-                    |s| s.backdrop_strength = ((s.backdrop_strength + 0.05) * 20.0).round() / 20.0,
+                    |s| s.backdrop_strength = backdrop::step_strength(s.backdrop_strength, -1),
+                    |s| s.backdrop_strength = backdrop::step_strength(s.backdrop_strength, 1),
                     cx,
                 ),
                 cx,
-            ));
+            ))
+            .when(backdrop::moves(&s.backdrop, &current), |d| {
+                d.child(toggle(
+                    "backdrop-motion",
+                    "Motion",
+                    backdrop::motion_hint(&s.backdrop, &current),
+                    s.backdrop_motion,
+                    |s| s.backdrop_motion = !s.backdrop_motion,
+                    cx,
+                ))
+            });
     }
 
-    let mut accents = div().flex().flex_wrap().items_center().gap(px(6.)).child(
-        div()
-            .id("accent-default")
-            .px(px(8.))
-            .h(px(22.))
-            .flex()
-            .items_center()
-            .rounded(px(11.))
-            .border_1()
-            .border_color(if s.accent.is_none() { p.accent } else { p.line })
-            .text_size(px(11.))
-            .text_color(p.fg_muted)
-            .cursor_pointer()
-            .child("Theme")
-            .on_click(|_, _, cx| keep_look(cx, None)),
+    let swatches: Vec<(u32, &'static str)> = univrs_core::theme::accent_swatches().collect();
+    let accent = form::accent_row(
+        "Overrides the theme's accent: focus, selection, cursor, links.",
+        s.accent
+            .map(|c| u32::from(c.r) << 16 | u32::from(c.g) << 8 | u32::from(c.b)),
+        &swatches,
+        move |h| hsla(theme.accent_ink(Rgb::hex(h))),
+        |c, _, cx| keep_look(cx, c.map(Rgb::hex)),
+        cx,
     );
-    for (hex, label) in ACCENTS {
-        let rgb = Rgb::hex(*hex);
-        let active = s.accent == Some(rgb);
-        accents = accents.child(
-            div()
-                .id(SharedString::from(format!("accent-{label}")))
-                .size(px(22.))
-                .rounded(px(11.))
-                .border_2()
-                .border_color(if active {
-                    p.fg
-                } else {
-                    gpui::transparent_black()
-                })
-                .p(px(2.))
-                .cursor_pointer()
-                .child(div().size_full().rounded(px(9.)).bg(hsla(rgb)))
-                .on_click(move |_, _, cx| keep_look(cx, Some(rgb))),
-        );
-    }
+    let this = cx.entity().downgrade();
+    let heading = form::theme_heading(
+        move |_, cx| {
+            let _ = this.update(cx, |_, cx| import_themes(cx));
+        },
+        crate::settings::themes_dir(),
+        cx,
+    );
 
     div()
         .flex()
         .flex_col()
-        .child(
-            div()
-                .flex()
-                .items_end()
-                .justify_between()
-                .child(title("Theme", cx))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(6.))
-                        .pb(px(4.))
-                        .child(
-                            ui::button("import-theme", "Import…", ButtonKind::Normal, cx)
-                                .on_click(cx.listener(|_, _, _, cx| import_themes(cx))),
-                        )
-                        .child(
-                            ui::button("themes-folder", "Folder", ButtonKind::Ghost, cx).on_click(
-                                |_, _, cx| {
-                                    let dir = crate::settings::themes_dir();
-                                    let _ = std::fs::create_dir_all(&dir);
-                                    cx.open_with_system(&dir);
-                                },
-                            ),
-                        ),
-                ),
-        )
+        .child(heading)
         .when_some(ws.settings.note.clone(), |d, n| {
             d.child(div().text_size(px(11.)).text_color(p.fg_faint).child(n))
         })
-        .child(backdrop.pb(px(6.)))
+        .child(toggle(
+            "follow-system",
+            "Follow Windows",
+            Some("Use the Windows light or dark theme. Picking a theme turns this off."),
+            s.follow_system,
+            |s| s.follow_system = !s.follow_system,
+            cx,
+        ))
+        .when(s.follow_system, |d| {
+            d.child(paired_theme(true, cx))
+                .child(paired_theme(false, cx))
+        })
+        .child(accent)
+        .child(backdrop_rows.pb(px(6.)))
         .child(form::shelf("univrs", builtin_cards, cx))
         .child(form::shelf("Community", community_cards, cx))
         .when(!mine.is_empty(), |d| {
             d.child(form::shelf("Yours", mine, cx))
         })
-        .child(
-            div()
-                .pt(px(16.))
-                .pb(px(12.))
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .border_b_1()
-                .border_color(p.line)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(div().text_size(px(12.5)).text_color(p.fg).child("Accent"))
-                        .child(div().text_size(px(11.)).text_color(p.fg_dim).child(
-                            "Overrides the theme's accent: focus, selection, cursor, links.",
-                        )),
-                )
-                .child(accents),
-        )
         .into_any_element()
 }
 
@@ -732,7 +675,7 @@ fn text(ws: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
                 "ui-size",
                 format!("{:.1}", s.ui_font_size),
                 |s| s.ui_font_size = (s.ui_font_size - 0.5).max(10.0),
-                |s| s.ui_font_size = (s.ui_font_size + 0.5).min(18.0),
+                |s| s.ui_font_size = (s.ui_font_size + 0.5).min(16.0),
                 cx,
             ),
             cx,
@@ -1018,6 +961,7 @@ fn layout_preview(s: &Settings, cx: &App) -> impl IntoElement {
                 .child(btn(vis("outline")))
                 .child(div().w(px(2.)))
                 .child(btn(vis("split")))
+                .child(btn(vis("print")))
                 .child(btn(vis("palette")))
                 .child(btn(vis("settings")))
                 .child(btn(vis("menu")))
@@ -1163,11 +1107,7 @@ fn layout(cx: &mut Context<Workspace>) -> AnyElement {
             Some("0 for flush documents."),
             stepper(
                 "gap",
-                if s.pane_gap < 0.5 {
-                    "flush".to_string()
-                } else {
-                    format!("{:.0}px", s.pane_gap)
-                },
+                chrome::Spacing::label(s.pane_gap),
                 |s| s.pane_gap = (s.pane_gap - 2.0).max(0.0),
                 |s| s.pane_gap = (s.pane_gap + 2.0).min(16.0),
                 cx,
@@ -1294,6 +1234,7 @@ fn layout(cx: &mut Context<Workspace>) -> AnyElement {
             Some("Opens a new document beside the one you're in."),
             cx,
         ))
+        .child(button("btn-print", "print", "Print button", None, cx))
         .child(button(
             "btn-palette",
             "palette",
@@ -1491,84 +1432,31 @@ fn keys(ws: &mut Workspace, cx: &mut Context<Workspace>) -> AnyElement {
 }
 
 fn about(cx: &mut Context<Workspace>) -> AnyElement {
-    let p = ui::palette(cx);
-    let dir = config_dir();
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(14.))
-        .pt(px(22.))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(icon(Icon::Moon, 28., p.accent))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .font_family(ui::display_font(cx))
-                                .text_size(px(30.))
-                                .text_color(p.fg)
-                                .child("Moon"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .font_family(ui::mono_font(cx))
-                                .text_color(p.fg_dim)
-                                .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
-                        ),
-                ),
-        )
-        .child(div().text_size(px(12.5)).text_color(p.fg_muted).child(
-            "Text, Markdown and HTML, from Loser Labs. GPU-rendered, written in Rust. No telemetry.",
-        ))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(ui::eyebrow("Config", cx))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_family(ui::mono_font(cx))
-                        .text_color(p.fg)
-                        .child(crate::workspace::titlebar::short_path(&dir)),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(8.))
-                .child(
-                    ui::button("open-config", "Open config folder", ButtonKind::Normal, cx)
-                        .on_click(|_, _, cx| {
-                            let dir = config_dir();
-                            let _ = std::fs::create_dir_all(&dir);
-                            cx.open_with_system(&dir);
-                        }),
-                )
-                .child(
-                    ui::button("about-tour", "Take the tour", ButtonKind::Normal, cx).on_click(
-                        cx.listener(|ws, _, w, cx| {
-                            ws.close_settings(w, cx);
-                            ws.start_tour(w, cx);
-                        }),
-                    ),
-                ),
-        )
-        .child(
-            div().text_size(px(11.)).text_color(p.fg_faint).child(
-                "Fonts: Geist, Geist Mono, Geist Serif by Vercel (SIL Open Font License).",
-            ),
-        )
-        .into_any_element()
+    let buttons = vec![
+        ui::button("open-config", "Open config folder", ButtonKind::Normal, cx)
+            .on_click(|_, _, cx| {
+                let dir = config_dir();
+                let _ = std::fs::create_dir_all(&dir);
+                cx.open_with_system(&dir);
+            })
+            .into_any_element(),
+        ui::button("about-tour", "Take the tour", ButtonKind::Normal, cx)
+            .on_click(cx.listener(|ws, _, w, cx| {
+                ws.close_settings(w, cx);
+                ws.start_tour(w, cx);
+            }))
+            .into_any_element(),
+    ];
+    form::about(
+        Icon::Moon,
+        "Moon",
+        format!("v{}", env!("CARGO_PKG_VERSION")),
+        "Text, Markdown and HTML",
+        crate::workspace::titlebar::short_path(&config_dir()),
+        buttons,
+        cx,
+    )
+    .into_any_element()
 }
 
 pub fn render(
@@ -1586,8 +1474,7 @@ pub fn render(
     let card_w = (width - 48.0).clamp(420.0, 860.0).min(width - 16.0);
     let card_h = (height - 72.0).clamp(300.0, 620.0).min(height - 16.0);
     let compact = card_w < 600.0;
-    let nav_w = if compact { 144.0 } else { 190.0 };
-    let content_inset = if compact { 16.0 } else { 24.0 };
+    let nav_w = if compact { 144.0 } else { 156.0 };
     let p = ui::palette(cx);
     let content = match ws.settings.section {
         Section::Themes => themes(ws, cx),
@@ -1613,7 +1500,6 @@ pub fn render(
         .h(px(card_h))
         .track_focus(&ws.settings_focus)
         .key_context("Overlay Settings")
-        .on_key_down(cx.listener(Workspace::settings_key_down))
         .on_action(cx.listener(|ws, _: &Dismiss, w, cx| {
             if ws.settings.recording.take().is_none() {
                 ws.close_settings(w, cx);
@@ -1626,7 +1512,8 @@ pub fn render(
                 .flex()
                 .items_center()
                 .justify_between()
-                .px(px(20.))
+                .pl(px(16.))
+                .pr(px(8.))
                 .py(px(6.))
                 .border_b_1()
                 .border_color(p.line)
@@ -1671,7 +1558,7 @@ pub fn render(
                         .min_w_0()
                         .min_h_0()
                         .overflow_y_scroll()
-                        .px(px(content_inset))
+                        .px(px(16.))
                         .pb(px(28.))
                         .child(content),
                 ),

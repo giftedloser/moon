@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0 (2026-12-31)
+
+### New
+
+- New dithered backgrounds for every theme, each with a picture of its own. The earlier ones are still in Settings.
+- New icons, drawn from the new backgrounds and clear at every size.
+- Print, in the title bar and on Ctrl+Alt+P. Markdown, text and code open in your browser at its print dialog, dark on white, with the pictures beside the document. The button can be hidden in Settings > Layout.
+- Moon's own scene can move: sunlight runs along the horizon. Motion is a setting, and only the window in front animates.
+- Follow Windows switches between the light and dark themes you choose.
+- A typeface setting for headings, and an accent picker with matched swatches.
+
+### Better
+
+- Tab size, the find and replace keys, drag scrolling and split view all behave as they should, and the outline keeps up with what you type.
+- Settings, menus, tabs and frame spacing are the same across the family of apps.
+- Text fields select, cut and scroll like the rest of Windows.
+
+### Security
+
+- A picture or link that names another machine's share is left out of printed and exported pages, as it already was in Moon's own view.
+
 ## 0.5.3 (2026-12-11)
 
 - An icon that's on takes the theme's accent, with no shaded box behind it.

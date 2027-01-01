@@ -141,6 +141,15 @@ pub fn open_window(
     let options = window_options(cx, session.as_ref().and_then(|s| s.window.as_ref()));
     if let Err(e) = cx.open_window(options, move |window, cx| {
         let ws = cx.new(|cx| {
+            // Follow Windows: the theme turns with the system's light or dark.
+            cx.observe_window_appearance(window, |_, window, cx| {
+                let dark = matches!(
+                    window.appearance(),
+                    gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+                );
+                AppState::system_appearance(cx, dark);
+            })
+            .detach();
             let mut ws = Workspace::new(window, cx);
             if let Some(s) = &session {
                 ws.restore(s, window, cx);
@@ -191,7 +200,11 @@ fn main() {
         if let Err(e) = cx.text_system().add_fonts(fonts) {
             eprintln!("moon: failed to load bundled fonts: {e}");
         }
-        cx.set_global(AppState::load());
+        let dark = matches!(
+            cx.window_appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        cx.set_global(AppState::load(dark));
         let (library, session) = library::Library::load();
         cx.set_global(library);
         install_host(cx);

@@ -236,7 +236,7 @@ pub fn commands() -> Vec<Item> {
         cmd!("Show in folder", External, None, RevealInFolder),
         cmd!("Copy path", Copy, None, CopyPath),
         cmd!("Export as HTML…", Download, None, ExportHtml),
-        cmd!("Print…", Printer, None, PrintDocument),
+        cmd!("Print…", Printer, Some("print"), PrintDocument),
         cmd!("Take the tour", Play, None, StartTour),
         cmd!(
             "Toggle full screen",
@@ -368,21 +368,26 @@ impl Palette {
             cx.notify();
             return;
         }
-        let mut shown: Vec<(usize, i32, Vec<usize>)> = self
+        let query = univrs_core::fuzzy::Query::new(&q);
+        let mut shown: Vec<_> = self
             .items
             .iter()
             .enumerate()
             .filter_map(|(i, it)| {
-                let text = match it {
-                    Item::File { detail, .. } | Item::Tab { detail, .. } => {
-                        format!("{} {detail}", it.label())
-                    }
-                    _ => it.label(),
-                };
-                let (score, idx) = univrs_core::fuzzy::score(&q, &text)?;
-                // Matches in the name beat matches in the folder.
-                let label_len = it.label().chars().count();
-                let idx: Vec<usize> = idx.into_iter().filter(|&c| c < label_len).collect();
+                if q.is_empty() {
+                    return Some((i, 0, vec![]));
+                }
+                let mut text = it.label();
+                let label_bytes = text.len();
+                if let Item::File { detail, .. } | Item::Tab { detail, .. } = it {
+                    text.push(' ');
+                    text.push_str(detail);
+                }
+                let (score, mut idx) = query.score(&text)?;
+                if text.len() != label_bytes {
+                    let label_len = text[..label_bytes].chars().count();
+                    idx.retain(|&c| c < label_len);
+                }
                 Some((i, score, idx))
             })
             .collect();
@@ -471,7 +476,7 @@ impl Palette {
             Item::Tab { detail, .. } => (Icon::FileText, Some(detail.clone()), None),
             Item::Theme { name } => (
                 Icon::Palette,
-                (cx.global::<AppState>().settings.theme == *name).then(|| "current".into()),
+                (cx.global::<AppState>().theme.name == *name).then(|| "current".into()),
                 None,
             ),
             Item::Heading { level, line, .. } => (
@@ -953,28 +958,14 @@ impl Workspace {
     fn palette_items(&self, mode: Mode, cx: &App) -> Vec<Item> {
         let mut items = Vec::new();
         let headings = || -> Vec<Item> {
-            let Some(t) = self.active_tab() else {
-                return vec![];
-            };
-            let text = t.doc.read(cx).text.text();
-            let kind = t.doc.read(cx).kind;
-            match kind {
-                Kind::Markdown => {
-                    crate::render::markdown::headings(&crate::render::markdown::parse(&text))
-                        .into_iter()
-                        .map(|h| Item::Heading {
-                            line: h.line,
-                            level: h.level,
-                            text: h.text,
-                        })
-                        .collect()
-                }
-                Kind::Html => crate::workspace::outline::html_headings(&text)
-                    .into_iter()
-                    .map(|(line, level, text)| Item::Heading { line, level, text })
-                    .collect(),
-                Kind::Text => vec![],
-            }
+            super::outline::headings(self, cx)
+                .iter()
+                .map(|(line, level, text)| Item::Heading {
+                    line: *line,
+                    level: *level,
+                    text: text.clone(),
+                })
+                .collect()
         };
         let files = || -> Vec<Item> {
             let lib = cx.global::<Library>();
@@ -1059,6 +1050,7 @@ impl Workspace {
             }
             Item::Theme { name } => AppState::update_settings(cx, |s| {
                 s.theme = name;
+                s.follow_system = false;
             }),
             Item::Heading { line, .. } => self.go_to_source_line(line, window, cx),
             Item::Hit(h) => self.open_hit(h, window, cx),
@@ -1069,6 +1061,10 @@ impl Workspace {
     pub fn go_to_source_line(&mut self, line: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(t) = self.active_tab() else { return };
         let (editor, render) = (t.editor.clone(), t.render.clone());
+        // An HTML page can't be scrolled to a source line: show the source.
+        if render.is_none() && t.view == crate::settings::View::Render {
+            self.set_view(crate::settings::View::Code, window, cx);
+        }
         editor.update(cx, |e, cx| {
             e.go_to_line(line, cx);
             e.reveal_line(line, cx);

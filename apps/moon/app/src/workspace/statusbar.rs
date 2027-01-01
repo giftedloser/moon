@@ -42,7 +42,7 @@ pub fn render(
         let buf = t.buffer();
         let sel = t.selections().primary();
         let (line, _) = buf.point(sel.head);
-        let col = buf.slice(buf.line_start(line)..sel.head).chars().count();
+        let col = buf.char_count(buf.line_start(line)..sel.head);
         let kind_icon = match doc.kind {
             crate::files::Kind::Markdown => Icon::FileText,
             crate::files::Kind::Html => Icon::FileCode,
@@ -70,7 +70,7 @@ pub fn render(
         let selected: usize = t
             .selections()
             .iter()
-            .map(|s| buf.slice(s.range()).chars().count())
+            .map(|s| buf.char_count(s.range()))
             .sum();
         if selected > 0 {
             left = left.child(sep(cx)).child(
@@ -95,7 +95,9 @@ pub fn render(
             format!("{:.1} MB · plain", t.len() as f64 / 1_048_576.0).into()
         } else {
             let (words, chars) = doc.counts();
-            format!("{words} words · {chars} chars").into()
+            let word = if words == 1 { "word" } else { "words" };
+            let unit = if chars == 1 { "char" } else { "chars" };
+            format!("{words} {word} · {chars} {unit}").into()
         };
         right = right
             .child(div().child(counts))

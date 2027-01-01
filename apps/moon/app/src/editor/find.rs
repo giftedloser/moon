@@ -28,6 +28,8 @@ pub struct FindBar {
     current: Option<usize>,
     error: Option<String>,
     pending: Option<Task<()>>,
+    /// The search under way ends by showing a match.
+    jumping: bool,
     focus: FocusHandle,
     /// What the last Replace all did, until the search changes.
     note: Option<String>,
@@ -68,6 +70,7 @@ impl FindBar {
             current: None,
             error: None,
             pending: None,
+            jumping: false,
             focus: cx.focus_handle(),
             note: None,
         }
@@ -134,6 +137,10 @@ impl FindBar {
             self.landed(r, jump, cx);
             return;
         }
+        // The edit a Replace makes asks for a search of its own: it mustn't
+        // lose the jump to the next match.
+        self.jumping |= jump;
+        let jump = self.jumping;
         self.pending = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(120))
@@ -154,6 +161,7 @@ impl FindBar {
     }
 
     fn landed(&mut self, r: Result<Vec<Match>, String>, jump: bool, cx: &mut Context<Self>) {
+        self.jumping = false;
         match r {
             Ok(m) => {
                 self.matches = m;
@@ -188,7 +196,15 @@ impl FindBar {
         }
         let sel = self.doc.read(cx).text.selections().primary();
         let i = if forward {
-            search::next_from(&self.matches, sel.end().max(sel.start() + 1))
+            // A match starting at the cursor is next, unless it's an empty
+            // one already found.
+            let here = sel.start()..sel.end();
+            let from = if sel.is_empty() && self.current_range() == Some(here) {
+                sel.end() + 1
+            } else {
+                sel.end()
+            };
+            search::next_from(&self.matches, from)
         } else {
             search::prev_from(&self.matches, sel.start())
         };
@@ -215,8 +231,8 @@ impl FindBar {
         if !done {
             self.step(true, window, cx);
         } else {
-            self.research(false, cx);
-            self.step(true, window, cx);
+            // From the end of what was put in, once the new text is searched.
+            self.research(true, cx);
         }
     }
 
@@ -246,6 +262,17 @@ impl FindBar {
             _ => self.regex = !self.regex,
         }
         self.research(true, cx);
+    }
+
+    /// Tab: between Find and Replace with.
+    fn next_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let find = self.query.focus_handle(cx);
+        let to = if self.replace && find.is_focused(window) {
+            self.with.focus_handle(cx)
+        } else {
+            find
+        };
+        window.focus(&to);
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -289,6 +316,10 @@ impl Render for FindBar {
                 .on_action(cx.listener(|this, _: &FindPrevious, w, cx| this.step(false, w, cx)))
                 .on_action(cx.listener(|this, _: &ReplaceNext, w, cx| this.replace_next(w, cx)))
                 .on_action(cx.listener(|this, _: &ReplaceAll, _, cx| this.replace_all(cx)))
+                .on_action(cx.listener(|this, _: &FocusNextField, w, cx| this.next_field(w, cx)))
+                .on_action(
+                    cx.listener(|this, _: &FocusPreviousField, w, cx| this.next_field(w, cx)),
+                )
                 .on_action(cx.listener(|this, _: &Dismiss, w, cx| this.close(w, cx)))
                 .on_action(cx.listener(|this, _: &CollapseCursors, w, cx| this.close(w, cx)))
                 .child(

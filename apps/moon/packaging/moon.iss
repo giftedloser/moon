@@ -97,7 +97,6 @@ Root: HKA; Subkey: "Software\Classes\.htm\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: string; ValueName: "{#ProgId}"; ValueData: ""; Flags: uninsdeletevalue
 ; Default apps: Moon's capabilities.
 Root: HKA; Subkey: "Software\Moon\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Moon\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Markdown, HTML and text, from Loser Labs."
 Root: HKA; Subkey: "Software\Moon\Capabilities\FileAssociations"; ValueType: string; ValueName: ".md"; ValueData: "{#ProgId}"
 Root: HKA; Subkey: "Software\Moon\Capabilities\FileAssociations"; ValueType: string; ValueName: ".markdown"; ValueData: "{#ProgId}"
 Root: HKA; Subkey: "Software\Moon\Capabilities\FileAssociations"; ValueType: string; ValueName: ".html"; ValueData: "{#ProgId}"

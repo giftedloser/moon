@@ -9,6 +9,11 @@
 use gpui::{actions, App};
 use std::collections::BTreeMap;
 pub use univrs_ui::actions::*;
+// The text fields' own, beside the editor's of the same names.
+use univrs_ui::actions::{
+    Cut as InputCut, SelectEnd as InputSelectEnd, SelectHome as InputSelectHome,
+    SelectWordLeft as InputSelectWordLeft, SelectWordRight as InputSelectWordRight,
+};
 use univrs_ui::keys::{family, Binding};
 
 actions!(
@@ -270,6 +275,7 @@ pub fn defaults() -> Vec<Binding> {
         // Alt on its own, as Windows apps have it. On a Mac the key types.
         b!("app_menu_alt", AppMenuAlt, "", "alt"),
         b!("quick_open", QuickOpen, "cmd-p", "ctrl-p"),
+        b!("print", PrintDocument, "cmd-alt-p", "ctrl-alt-p"),
         b!("find_in_files", FindInFiles, "cmd-shift-f", "ctrl-shift-f"),
         b!("go_to_heading", GoToHeading, "cmd-shift-.", "ctrl-shift-."),
         b!("toggle_sidebar", ToggleSidebar, "cmd-b", "ctrl-b"),
@@ -330,229 +336,345 @@ pub fn defaults() -> Vec<Binding> {
             "ctrl-alt-enter",
             "ReplaceField"
         ),
-        // editor
-        b!("undo", Undo, "cmd-z", "ctrl-z", "Editor"),
-        b!("redo", Redo, "cmd-shift-z", "ctrl-y", "Editor"),
-        b!("redo_alt", Redo, "cmd-y", "ctrl-shift-z", "Editor"),
-        b!("cut", Cut, "cmd-x", "ctrl-x", "Editor"),
-        b!("copy", Copy, family::COPY.mac, family::COPY.win, "Editor"),
+        b!("find_next_field", FocusNextField, "tab", "tab", "FindBar"),
+        b!(
+            "find_previous_field",
+            FocusPreviousField,
+            "shift-tab",
+            "shift-tab",
+            "FindBar"
+        ),
+        // editor (its find bar's fields keep their own keys)
+        b!("undo", Undo, "cmd-z", "ctrl-z", "Editor && !FindBar"),
+        b!("redo", Redo, "cmd-shift-z", "ctrl-y", "Editor && !FindBar"),
+        b!(
+            "redo_alt",
+            Redo,
+            "cmd-y",
+            "ctrl-shift-z",
+            "Editor && !FindBar"
+        ),
+        b!("cut", Cut, "cmd-x", "ctrl-x", "Editor && !FindBar"),
+        b!(
+            "copy",
+            Copy,
+            family::COPY.mac,
+            family::COPY.win,
+            "Editor && !FindBar"
+        ),
         b!(
             "paste",
             Paste,
             family::PASTE.mac,
             family::PASTE.win,
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("select_all", SelectAll, "cmd-a", "ctrl-a", "Editor"),
-        b!("backspace", Backspace, "backspace", "backspace", "Editor"),
+        b!(
+            "select_all",
+            SelectAll,
+            "cmd-a",
+            "ctrl-a",
+            "Editor && !FindBar"
+        ),
+        b!(
+            "backspace",
+            Backspace,
+            "backspace",
+            "backspace",
+            "Editor && !FindBar"
+        ),
         b!(
             "backspace_shift",
             Backspace,
             "shift-backspace",
             "shift-backspace",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("delete", Delete, "delete", "delete", "Editor"),
+        b!("delete", Delete, "delete", "delete", "Editor && !FindBar"),
         b!(
             "delete_word_left",
             DeleteWordLeft,
             "alt-backspace",
             "ctrl-backspace",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "delete_word_right",
             DeleteWordRight,
             "alt-delete",
             "ctrl-delete",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "delete_to_start",
             DeleteToStart,
             "cmd-backspace",
             "ctrl-shift-backspace",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("left", Left, "left", "left", "Editor"),
-        b!("right", Right, "right", "right", "Editor"),
-        b!("up", Up, "up", "up", "Editor"),
-        b!("down", Down, "down", "down", "Editor"),
+        b!("left", Left, "left", "left", "Editor && !FindBar"),
+        b!("right", Right, "right", "right", "Editor && !FindBar"),
+        b!("up", Up, "up", "up", "Editor && !FindBar"),
+        b!("down", Down, "down", "down", "Editor && !FindBar"),
         b!(
             "select_left",
             SelectLeft,
             "shift-left",
             "shift-left",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "select_right",
             SelectRight,
             "shift-right",
             "shift-right",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("select_up", SelectUp, "shift-up", "shift-up", "Editor"),
+        b!(
+            "select_up",
+            SelectUp,
+            "shift-up",
+            "shift-up",
+            "Editor && !FindBar"
+        ),
         b!(
             "select_down",
             SelectDown,
             "shift-down",
             "shift-down",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("word_left", WordLeft, "alt-left", "ctrl-left", "Editor"),
-        b!("word_right", WordRight, "alt-right", "ctrl-right", "Editor"),
+        b!(
+            "word_left",
+            WordLeft,
+            "alt-left",
+            "ctrl-left",
+            "Editor && !FindBar"
+        ),
+        b!(
+            "word_right",
+            WordRight,
+            "alt-right",
+            "ctrl-right",
+            "Editor && !FindBar"
+        ),
         b!(
             "select_word_left",
             SelectWordLeft,
             "alt-shift-left",
             "ctrl-shift-left",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "select_word_right",
             SelectWordRight,
             "alt-shift-right",
             "ctrl-shift-right",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("home", Home, "cmd-left", "home", "Editor"),
-        b!("end", End, "cmd-right", "end", "Editor"),
-        b!("home_alt", Home, "home", "home", "Editor"),
-        b!("end_alt", End, "end", "end", "Editor"),
+        b!("home", Home, "cmd-left", "home", "Editor && !FindBar"),
+        b!("end", End, "cmd-right", "end", "Editor && !FindBar"),
+        b!("home_alt", Home, "home", "home", "Editor && !FindBar"),
+        b!("end_alt", End, "end", "end", "Editor && !FindBar"),
         b!(
             "select_home",
             SelectHome,
             "cmd-shift-left",
             "shift-home",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "select_end",
             SelectEnd,
             "cmd-shift-right",
             "shift-end",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("doc_start", DocStart, "cmd-up", "ctrl-home", "Editor"),
-        b!("doc_end", DocEnd, "cmd-down", "ctrl-end", "Editor"),
+        b!(
+            "doc_start",
+            DocStart,
+            "cmd-up",
+            "ctrl-home",
+            "Editor && !FindBar"
+        ),
+        b!(
+            "doc_end",
+            DocEnd,
+            "cmd-down",
+            "ctrl-end",
+            "Editor && !FindBar"
+        ),
         b!(
             "select_doc_start",
             SelectDocStart,
             "cmd-shift-up",
             "ctrl-shift-home",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "select_doc_end",
             SelectDocEnd,
             "cmd-shift-down",
             "ctrl-shift-end",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("page_up", PageUp, "pageup", "pageup", "Editor"),
-        b!("page_down", PageDown, "pagedown", "pagedown", "Editor"),
+        b!("page_up", PageUp, "pageup", "pageup", "Editor && !FindBar"),
+        b!(
+            "page_down",
+            PageDown,
+            "pagedown",
+            "pagedown",
+            "Editor && !FindBar"
+        ),
         b!(
             "select_page_up",
             SelectPageUp,
             "shift-pageup",
             "shift-pageup",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "select_page_down",
             SelectPageDown,
             "shift-pagedown",
             "shift-pagedown",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("newline", InsertNewline, "enter", "enter", "Editor"),
+        b!(
+            "newline",
+            InsertNewline,
+            "enter",
+            "enter",
+            "Editor && !FindBar"
+        ),
         b!(
             "newline_shift",
             InsertNewline,
             "shift-enter",
             "shift-enter",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("indent", Indent, "tab", "tab", "Editor"),
-        b!("outdent", Outdent, "shift-tab", "shift-tab", "Editor"),
+        b!("indent", Indent, "tab", "tab", "Editor && !FindBar"),
+        b!(
+            "outdent",
+            Outdent,
+            "shift-tab",
+            "shift-tab",
+            "Editor && !FindBar"
+        ),
         b!(
             "add_cursor_above",
             AddCursorAbove,
             "cmd-alt-up",
             "ctrl-alt-up",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "add_cursor_below",
             AddCursorBelow,
             "cmd-alt-down",
             "ctrl-alt-down",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "select_next_occurrence",
             SelectNextOccurrence,
             "cmd-d",
             "ctrl-d",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "select_all_occurrences",
             SelectAllOccurrences,
             "cmd-shift-l",
             "ctrl-shift-l",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("select_line", SelectLine, "cmd-l", "ctrl-l", "Editor"),
+        b!(
+            "select_line",
+            SelectLine,
+            "cmd-l",
+            "ctrl-l",
+            "Editor && !FindBar"
+        ),
         b!(
             "delete_line",
             DeleteLine,
             "cmd-shift-k",
             "ctrl-shift-k",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("move_line_up", MoveLineUp, "alt-up", "alt-up", "Editor"),
+        b!(
+            "move_line_up",
+            MoveLineUp,
+            "alt-up",
+            "alt-up",
+            "Editor && !FindBar"
+        ),
         b!(
             "move_line_down",
             MoveLineDown,
             "alt-down",
             "alt-down",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "duplicate_line",
             DuplicateLine,
             "alt-shift-down",
             "alt-shift-down",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("toggle_comment", ToggleComment, "cmd-/", "ctrl-/", "Editor"),
-        b!("join_lines", JoinLines, "cmd-j", "ctrl-j", "Editor"),
-        b!("sort_lines", SortLines, "f9", "f9", "Editor"),
+        b!(
+            "toggle_comment",
+            ToggleComment,
+            "cmd-/",
+            "ctrl-/",
+            "Editor && !FindBar"
+        ),
+        b!(
+            "join_lines",
+            JoinLines,
+            "cmd-j",
+            "ctrl-j",
+            "Editor && !FindBar"
+        ),
+        b!("sort_lines", SortLines, "f9", "f9", "Editor && !FindBar"),
         b!(
             "upper_case",
             UpperCase,
             "cmd-k cmd-u",
             "ctrl-k ctrl-u",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "lower_case",
             LowerCase,
             "cmd-k cmd-shift-u",
             "ctrl-k ctrl-shift-u",
-            "Editor"
+            "Editor && !FindBar"
         ),
-        b!("bold", Bold, "cmd-shift-b", "ctrl-shift-b", "Editor"),
-        b!("italic", Italic, "cmd-i", "ctrl-i", "Editor"),
-        b!("inline_code", InlineCode, "cmd-`", "ctrl-`", "Editor"),
+        b!(
+            "bold",
+            Bold,
+            "cmd-shift-b",
+            "ctrl-shift-b",
+            "Editor && !FindBar"
+        ),
+        b!("italic", Italic, "cmd-i", "ctrl-i", "Editor && !FindBar"),
+        b!(
+            "inline_code",
+            InlineCode,
+            "cmd-`",
+            "ctrl-`",
+            "Editor && !FindBar"
+        ),
         b!(
             "insert_link",
             InsertLink,
             "cmd-k cmd-l",
             "ctrl-k ctrl-l",
-            "Editor"
+            "Editor && !FindBar"
         ),
         b!(
             "collapse_cursors",
@@ -659,7 +781,81 @@ pub fn defaults() -> Vec<Binding> {
         ),
         b!("input_copy", Copy, "cmd-c", "ctrl-c", "TextInput"),
         b!("input_paste", Paste, "cmd-v", "ctrl-v", "TextInput"),
-        // rendered views: copy a selection
+        b!("input_cut", InputCut, "cmd-x", "ctrl-x", "TextInput"),
+        b!(
+            "input_select_word_left",
+            InputSelectWordLeft,
+            "alt-shift-left",
+            "ctrl-shift-left",
+            "TextInput"
+        ),
+        b!(
+            "input_select_word_right",
+            InputSelectWordRight,
+            "alt-shift-right",
+            "ctrl-shift-right",
+            "TextInput"
+        ),
+        b!(
+            "input_select_home",
+            InputSelectHome,
+            "cmd-shift-left",
+            "shift-home",
+            "TextInput"
+        ),
+        b!(
+            "input_select_end",
+            InputSelectEnd,
+            "cmd-shift-right",
+            "shift-end",
+            "TextInput"
+        ),
+        // rendered views: scroll, copy a selection
+        b!("render_up", Up, "up", "up", "Rendered && !FindBar"),
+        b!("render_down", Down, "down", "down", "Rendered && !FindBar"),
+        b!(
+            "render_page_up",
+            PageUp,
+            "pageup",
+            "pageup",
+            "Rendered && !FindBar"
+        ),
+        b!(
+            "render_page_down",
+            PageDown,
+            "pagedown",
+            "pagedown",
+            "Rendered && !FindBar"
+        ),
+        b!(
+            "render_start",
+            DocStart,
+            "home",
+            "home",
+            "Rendered && !FindBar"
+        ),
+        b!("render_end", DocEnd, "end", "end", "Rendered && !FindBar"),
+        b!(
+            "render_start_alt",
+            DocStart,
+            "cmd-up",
+            "ctrl-home",
+            "Rendered && !FindBar"
+        ),
+        b!(
+            "render_end_alt",
+            DocEnd,
+            "cmd-down",
+            "ctrl-end",
+            "Rendered && !FindBar"
+        ),
+        b!(
+            "render_close_find",
+            CollapseCursors,
+            "escape",
+            "escape",
+            "Rendered"
+        ),
         b!("render_copy", Copy, "cmd-c", "ctrl-c", "Rendered"),
         b!(
             "render_select_all",

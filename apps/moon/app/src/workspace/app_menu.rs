@@ -154,7 +154,7 @@ impl Workspace {
             act("Revert to saved", "reload", cx, || Box::new(Revert)).enabled(now.path.is_some()),
             Entry::Separator,
             act("Export as HTML…", "", cx, || Box::new(ExportHtml)).enabled(now.open),
-            act("Print…", "", cx, || Box::new(PrintDocument)).enabled(now.open),
+            act("Print…", "print", cx, || Box::new(PrintDocument)).enabled(now.open),
             sub("This file", None, file_entries(now, cx)),
             Entry::Separator,
             act("Close tab", "close_tab", cx, || Box::new(CloseTab)).enabled(now.open),

@@ -128,6 +128,11 @@ pub struct EditorView {
     long_line: (u64, usize, Option<usize>),
     pub frame: Option<Frame>,
     drag: Option<(Drag, MouseButton)>,
+    /// Where a drag is held, and the scrolling it does past an edge.
+    drag_at: Point<Pixels>,
+    edge_scroll: Option<gpui::Task<()>>,
+    /// When this was last drawn: off screen, it can't be told a drag ended.
+    painted: Instant,
     /// Bring the primary cursor into view on the next frame.
     pub autoscroll: bool,
     pub find: Option<Entity<FindBar>>,
@@ -175,6 +180,9 @@ impl EditorView {
             scroll_x: 0.0,
             frame: None,
             drag: None,
+            drag_at: Default::default(),
+            edge_scroll: None,
+            painted: Instant::now(),
             autoscroll: true,
             find: None,
             fences: None,
@@ -425,6 +433,10 @@ impl EditorView {
     }
 
     pub fn set_fraction(&mut self, f: f32, cx: &mut Context<Self>) {
+        // The page answering a glide of ours, still on its way.
+        if self.glide_from.is_some() {
+            return;
+        }
         if let Some(fr) = &self.frame {
             self.scroll_y = f.clamp(0.0, 1.0) * fr.max_scroll;
             self.target_y = self.scroll_y;
@@ -498,8 +510,11 @@ impl EditorView {
             } else {
                 (Unit::Char, at..at)
             };
+            let mut origin = range.clone();
             if shift && unit == Unit::Char {
                 let p = d.text.selections().primary();
+                // Dragging on goes from the same end.
+                origin = p.anchor..p.anchor;
                 let mut s = d.text.selections().clone();
                 s.map(|sel| {
                     if sel == p {
@@ -514,24 +529,20 @@ impl EditorView {
                 s.push(Selection::new(range.start, range.end));
                 d.text.set_selections(s);
             } else {
-                d.text.select(range.clone());
+                d.text.select(range);
             }
-            self.drag = Some((
-                Drag::Text {
-                    unit,
-                    origin: range,
-                },
-                ev.button,
-            ));
+            self.drag = Some((Drag::Text { unit, origin }, ev.button));
             cx.notify();
         });
         cx.notify();
     }
 
-    fn mouse_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some((drag, _)) = self.drag.clone() else {
+    /// The pointer moved, over the editor or, mid-drag, anywhere else.
+    fn drag_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some((drag, _)) = &self.drag else {
             return;
         };
+        let drag = drag.clone();
         if ev.pressed_button.is_none() {
             self.drag = None;
             return;
@@ -557,35 +568,97 @@ impl EditorView {
                     cx.notify();
                 }
             }
-            Drag::Text { unit, origin } => {
-                let Some(at) = self.offset_at(ev.position, cx) else {
-                    return;
-                };
-                self.doc.update(cx, |d, cx| {
-                    let buf = d.text.buffer();
-                    let here = match unit {
-                        Unit::Char => at..at,
-                        Unit::Word => mv::word_at(buf, at),
-                        Unit::Line => {
-                            let l = buf.line_of(at);
-                            buf.line_start(l)..buf.line_start(l + 1).max(buf.line_end(l))
-                        }
-                    };
-                    let sel = if here.start < origin.start {
-                        Selection::new(origin.end, here.start)
-                    } else {
-                        Selection::new(origin.start, here.end.max(origin.end))
-                    };
-                    let p = d.text.selections().primary();
-                    let mut s = d.text.selections().clone();
-                    s.map(|x| if x == p { sel } else { x });
-                    d.text.set_selections(s);
-                    cx.notify();
-                });
-                self.autoscroll = true;
-                cx.notify();
+            Drag::Text { .. } => {
+                self.drag_at = ev.position;
+                self.extend_drag(cx);
+                self.scroll_past_edge(cx);
             }
         }
+    }
+
+    /// Take a text drag's selection to where the pointer is.
+    fn extend_drag(&mut self, cx: &mut Context<Self>) {
+        let Some((Drag::Text { unit, origin }, _)) = self.drag.clone() else {
+            return;
+        };
+        let Some(at) = self.offset_at(self.drag_at, cx) else {
+            return;
+        };
+        self.doc.update(cx, |d, cx| {
+            let buf = d.text.buffer();
+            let here = match unit {
+                Unit::Char => at..at,
+                Unit::Word => mv::word_at(buf, at),
+                Unit::Line => {
+                    let l = buf.line_of(at);
+                    buf.line_start(l)..buf.line_start(l + 1).max(buf.line_end(l))
+                }
+            };
+            let sel = if here.start < origin.start {
+                Selection::new(origin.end, here.start)
+            } else {
+                Selection::new(origin.start, here.end.max(origin.end))
+            };
+            let p = d.text.selections().primary();
+            if sel == p {
+                return;
+            }
+            let mut s = d.text.selections().clone();
+            s.map(|x| if x == p { sel } else { x });
+            d.text.set_selections(s);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Held past an edge, a text drag scrolls that way, faster further out,
+    /// until it comes back or lets go.
+    fn scroll_past_edge(&mut self, cx: &mut Context<Self>) {
+        let out = |v: &Self| {
+            let frame = v.frame.as_ref()?;
+            let (x, y) = frame.past_edge(v.drag_at);
+            let Some((Drag::Text { unit, .. }, _)) = &v.drag else {
+                return None;
+            };
+            // Whole lines, or wrapped ones, have nothing to the side.
+            let side = v.wrap.width() == 0 && *unit != Unit::Line;
+            let x = if side { x } else { 0 };
+            Some((x, y)).filter(|o| *o != (0, 0))
+        };
+        if self.edge_scroll.is_some() || out(self).is_none() {
+            return;
+        }
+        self.edge_scroll = Some(cx.spawn(async move |this, cx| loop {
+            let more = this.update(cx, |v, cx| {
+                if v.painted.elapsed() > Duration::from_secs(1) {
+                    v.drag = None;
+                }
+                let Some((x, y)) = out(v) else {
+                    v.edge_scroll = None;
+                    return false;
+                };
+                let lh = v.line_height(cx);
+                let (max, widest) = v
+                    .frame
+                    .as_ref()
+                    .map_or((0.0, 0.0), |f| (f.max_scroll, f.max_scroll_x()));
+                v.glide_from = None;
+                v.scroll_y = (v.scroll_y + y as f32 * lh).clamp(0.0, max);
+                v.target_y = v.scroll_y;
+                let most = widest.max(v.scroll_x);
+                v.scroll_x = (v.scroll_x + x as f32 * lh).clamp(0.0, most);
+                v.extend_drag(cx);
+                cx.emit(EditorEvent::Scrolled);
+                cx.notify();
+                true
+            });
+            if !matches!(more, Ok(true)) {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+        }));
     }
 
     fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
@@ -1114,7 +1187,13 @@ impl Render for EditorView {
             self.stop_blink();
         }
         // Keep the syntax tree current before drawing.
-        self.doc.update(cx, |d, cx| d.refresh_syntax(cx));
+        let s = Self::settings(cx);
+        let (tab, soft) = (s.tab_size, s.soft_tabs);
+        self.doc.update(cx, |d, cx| {
+            d.text.tab_size = tab;
+            d.text.soft_tabs = soft;
+            d.refresh_syntax(cx)
+        });
         let kind = self.doc.read(cx).kind;
         let find = self.find.clone();
         let root = div()
@@ -1150,9 +1229,10 @@ impl Render for EditorView {
                     cx.stop_propagation();
                 }),
             )
-            .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::mouse_up))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::mouse_up))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste))

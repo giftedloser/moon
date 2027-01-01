@@ -7,11 +7,10 @@ use gpui::{
     div, prelude::*, px, Context, FontWeight, MouseButton, SharedString, Window, WindowControlArea,
 };
 use std::path::Path;
-use univrs_ui::{self as ui, icon, Icon};
+use univrs_ui::{self as ui, chrome, icon, Icon};
 
 pub const TITLEBAR_H: f32 = 34.0;
 pub const TAB_COLUMN_W: f32 = 190.0;
-const TAB_MIN_W: f32 = 96.0;
 
 /// The buttons that can be hidden, in the order the bar shows them.
 pub const BUTTONS: &[(&str, &str)] = &[
@@ -19,6 +18,7 @@ pub const BUTTONS: &[(&str, &str)] = &[
     ("sidebar", "Library"),
     ("outline", "Outline"),
     ("split", "Split"),
+    ("print", "Print"),
     ("palette", "Command palette"),
     ("settings", "Settings"),
     ("menu", "Menu"),
@@ -100,16 +100,19 @@ pub fn render(
         10.0
     };
     let panels_any = vis("sidebar") || vis("outline");
-    let tools_any = vis("split") || vis("palette") || vis("settings") || menu_button;
+    let print = vis("print") && !ws.tabs.is_empty();
+    let tools_any = vis("split") || print || vis("palette") || vis("settings") || menu_button;
     let switch = ws
         .active_tab()
         .filter(|_| vis("view"))
         .and_then(|t| t.doc.read(cx).kind.renders().then_some(t.view));
     // When the whole strip doesn't fit, always show the active document.
-    let toolbar_buttons = ["sidebar", "outline", "split", "palette", "settings", "menu"]
-        .into_iter()
-        .filter(|id| vis(id))
-        .count() as f32;
+    let toolbar_buttons = [
+        "sidebar", "outline", "split", "print", "palette", "settings", "menu",
+    ]
+    .into_iter()
+    .filter(|id| vis(id))
+    .count() as f32;
     let reserved = leading
         + if narrow || !settings.show_wordmark {
             23.0
@@ -122,43 +125,34 @@ pub fn render(
         + if panels_any && tools_any { 13.0 } else { 0.0 }
         + 8.0
         + if mac { 0.0 } else { 138.0 };
-    let overflow = !vertical_tabs
-        && ws.tabs.len() > 1
-        && ws.tabs.len() as f32 * (TAB_MIN_W + 4.0) > viewport - reserved;
+    let range = ui::chrome::visible_tabs(
+        ws.tabs.len(),
+        ws.active,
+        viewport - reserved,
+        chrome::TAB_MIN_W,
+        chrome::TAB_GAP,
+    );
+    let overflow = !vertical_tabs && range.len() < ws.tabs.len();
     let mut tabs = div()
         .flex()
         .items_center()
         .h_full()
         .min_w_0()
         .overflow_hidden()
-        .gap(px(4.));
+        .gap(px(chrome::TAB_GAP));
     if !vertical_tabs {
-        for i in 0..ws.tabs.len() {
-            if !overflow || i == ws.active {
-                tabs = tabs.child(tab_element(ws, i, false, cx));
-            }
+        for i in range {
+            tabs = tabs.child(tab_element(ws, i, false, cx));
         }
     }
-    let new_tab = div()
-        .id("new-tab")
-        .occlude()
-        .size(px(22.))
+    let new_tab = chrome::strip_button("new-tab", Icon::Plus, cx)
         .ml(px(4.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(7.))
-        .cursor_pointer()
-        .hover(|s| s.bg(p.hover))
-        .child(icon(Icon::Plus, 14., p.fg_dim))
         .tooltip(ui::tip_for("New Markdown", "new_markdown", cx))
         .on_click(|_, w, cx| w.dispatch_action(Box::new(NewMarkdown), cx));
 
     // Code / Render / Split as Orbit's titlebar does its tools: icon
     // buttons, the current one lit, then a hairline before the rest.
     let segmented = switch.map(|current| {
-        let p = ui::palette(cx);
         let view_button = |id: &'static str,
                            icon: Icon,
                            view: View,
@@ -209,7 +203,7 @@ pub fn render(
                 || Box::new(ShowSplit),
                 cx,
             ))
-            .child(div().w(px(1.)).h(px(14.)).mx(px(6.)).bg(p.line_strong))
+            .child(chrome::strip_divider(cx))
             .into_any_element()
     });
     // Every title-bar button can be hidden in Settings, Layout; a panel's
@@ -246,7 +240,7 @@ pub fn render(
             )
         })
         .when(panels_any && tools_any, |d| {
-            d.child(div().w(px(1.)).h(px(14.)).mx(px(6.)).bg(p.line_strong))
+            d.child(chrome::strip_divider(cx))
         })
         .when(vis("split"), |d| {
             d.child(
@@ -259,6 +253,13 @@ pub fn render(
                         ))
                     })
                     .on_click(|_, w, cx| w.dispatch_action(Box::new(Split), cx)),
+            )
+        })
+        .when(print, |d| {
+            d.child(
+                ui::icon_button("tb-print", Icon::Printer, false, cx)
+                    .when(tips, |d| d.tooltip(ui::tip_for("Print", "print", cx)))
+                    .on_click(|_, w, cx| w.dispatch_action(Box::new(PrintDocument), cx)),
             )
         })
         .when(vis("palette"), |d| {
@@ -334,8 +335,7 @@ pub fn render(
         .child(tabs)
         .when(overflow, |d| {
             d.child(
-                ui::icon_button("tab-overflow", Icon::ChevronDown, false, cx)
-                    .occlude()
+                chrome::strip_button("tab-overflow", Icon::ChevronDown, cx)
                     .tooltip(ui::tip("Open tabs", None))
                     .on_click(cx.listener(|ws, _, w, cx| {
                         ws.open_palette(super::palette::Mode::Tabs, w, cx);
@@ -398,43 +398,9 @@ pub fn tab_element(
         t
     };
     let id = tab.id;
-    div()
-        .id(SharedString::from(format!("tab-{id}")))
-        .occlude()
-        .group("tab")
-        .relative()
-        .when(!vertical, |d| {
-            d.h(px(24.))
-                .min_w(px(TAB_MIN_W))
-                .max_w(px(220.))
-                .flex_shrink()
-        })
+    chrome::tab(SharedString::from(format!("tab-{id}")), active, cx)
+        // A column's tabs fill it and stand a little taller.
         .when(vertical, |d| d.h(px(28.)).w_full())
-        .pl(px(9.))
-        .pr(px(5.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .rounded(px(7.))
-        .border_1()
-        .text_size(px(12.))
-        .cursor_pointer()
-        .when(active, |d| {
-            d.bg(p.panel_2)
-                .border_color(p.line_strong)
-                .text_color(p.fg)
-                .shadow(vec![gpui::BoxShadow {
-                    color: p.shadow.opacity(0.45),
-                    offset: gpui::point(px(0.), px(1.)),
-                    blur_radius: px(4.),
-                    spread_radius: px(0.),
-                }])
-        })
-        .when(!active, |d| {
-            d.border_color(gpui::transparent_black())
-                .text_color(p.fg_dim)
-                .hover(|s| s.bg(p.hover).text_color(p.fg_muted))
-        })
         // No tip over an open menu.
         .when(!ui::menu::is_open(ws), |d| d.tooltip(tip.build()))
         .on_mouse_down(
@@ -459,43 +425,25 @@ pub fn tab_element(
                 this.activate(ix, w, cx);
             }
         }))
-        .child(icon(
-            glyph,
-            12.,
-            if conflict {
-                p.err
-            } else if active {
-                p.accent
-            } else {
-                p.fg_faint
-            },
-        ))
+        .child(if conflict {
+            icon(glyph, 12., p.err)
+        } else {
+            chrome::tab_icon(glyph, active, cx)
+        })
         .child(div().flex_1().min_w_0().truncate().child(title))
         .child(
-            div()
-                .id(SharedString::from(format!("tab-close-{id}")))
-                .size(px(16.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.))
-                .hover(|s| s.bg(p.hover))
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    cx.stop_propagation();
-                    if let Some(ix) = this.tabs.iter().position(|t| t.id == id) {
-                        this.close_tab(ix, w, cx);
-                    }
-                }))
-                .child(if dirty {
-                    // The unsaved dot turns into a close button on hover.
-                    div()
-                        .child(ui::status_dot(p.warn))
-                        .group_hover("tab", |s| s.opacity(0.))
-                        .into_any_element()
-                } else {
-                    icon(Icon::Close, 11., p.fg_faint).into_any_element()
-                }),
+            chrome::tab_close(
+                SharedString::from(format!("tab-close-{id}")),
+                active,
+                dirty,
+                cx,
+            )
+            .on_click(cx.listener(move |this, _, w, cx| {
+                cx.stop_propagation();
+                if let Some(ix) = this.tabs.iter().position(|t| t.id == id) {
+                    this.close_tab(ix, w, cx);
+                }
+            })),
         )
         .into_any_element()
 }
@@ -505,11 +453,7 @@ pub fn tab_element(
 pub fn tab_column(ws: &Workspace, cx: &mut Context<Workspace>) -> gpui::AnyElement {
     let p = ui::palette(cx);
     let s = cx.global::<AppState>().settings.clone();
-    let margin = if s.pane_gap >= 0.5 {
-        s.pane_gap + 2.0
-    } else {
-        0.0
-    };
+    let margin = chrome::Spacing::of(s.pane_gap).gap;
     let on_right = s.sidebar_side == "right";
     let mut list = div().flex().flex_col().gap(px(2.));
     for i in 0..ws.tabs.len() {

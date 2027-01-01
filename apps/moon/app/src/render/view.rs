@@ -14,17 +14,26 @@ use crate::{
     state::AppState,
 };
 use gpui::{
-    div, img, list, prelude::*, px, AnyElement, App, ClipboardItem, Context, Entity, FocusHandle,
-    Focusable, FontStyle, FontWeight, InteractiveText, ListAlignment, ListOffset, ListState,
-    MouseButton, MouseDownEvent, MouseMoveEvent, SharedString, StrikethroughStyle, StyledText,
-    Task, TextRun, UnderlineStyle, Window,
+    canvas, div, img, list, prelude::*, px, AnyElement, App, Bounds, ClipboardItem, Context,
+    Entity, FocusHandle, Focusable, FontStyle, FontWeight, InteractiveText, ListAlignment,
+    ListOffset, ListState, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, SharedString,
+    StrikethroughStyle, StyledText, Task, TextRun, UnderlineStyle, Window,
 };
-use std::{collections::HashMap, ops::Range, path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    collections::HashMap,
+    ops::Range,
+    path::PathBuf,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 use univrs_ui::{
     self as ui, hsla, icon,
     input::{InputEvent, TextInput},
     Icon, Palette,
 };
+
+/// How far an arrow key, or a step of a drag past an edge, scrolls.
+const LINE: f32 = 24.;
 
 /// A text piece's place in reading order: (block, piece within block).
 type Key = (usize, u32);
@@ -53,6 +62,13 @@ pub struct RenderView {
     pub focus: FocusHandle,
     selection: Option<(Pos, Pos)>,
     dragging: bool,
+    /// The press picked a word or a line, which moving doesn't change.
+    picked: bool,
+    /// Lines a drag held past the top or bottom scrolls at a time.
+    edge: i32,
+    edge_scroll: Option<Task<()>>,
+    /// When this was last drawn: off screen, it can't be told a drag ended.
+    painted: Instant,
     parsing: Option<Task<()>>,
     /// Where our own `scroll_to` last put the list. A scroll event that
     /// finds the list still exactly there is ours, not the reader's, and
@@ -124,6 +140,10 @@ impl RenderView {
             focus: cx.focus_handle(),
             selection: None,
             dragging: false,
+            picked: false,
+            edge: 0,
+            edge_scroll: None,
+            painted: Instant::now(),
             parsing: None,
             own_scroll: None,
             find: None,
@@ -133,8 +153,8 @@ impl RenderView {
         }
     }
 
-    pub fn blocks(&self) -> &[Block] {
-        &self.blocks
+    pub fn blocks_for(&self, version: u64) -> Option<&[Block]> {
+        (self.version == version).then_some(self.blocks.as_slice())
     }
 
     /// Parse the document again: at once when small, after a pause (and
@@ -169,8 +189,10 @@ impl RenderView {
                 .spawn(async move { parse(&rope.to_string()) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                this.install(blocks, version);
-                cx.notify();
+                if this.doc.read(cx).text.version() == version {
+                    this.install(blocks, version);
+                    cx.notify();
+                }
             });
         }));
     }
@@ -198,7 +220,8 @@ impl RenderView {
     pub fn top_line(&self) -> f32 {
         let top = self.list.logical_scroll_top();
         let Some(b) = self.blocks.get(top.item_ix) else {
-            return 0.0;
+            // Scrolled to the very end, past the last block.
+            return self.blocks.last().map_or(0.0, |b| b.lines.end as f32);
         };
         let h = self
             .list
@@ -355,17 +378,101 @@ impl RenderView {
             self.selection = Some((pos, pos));
         }
         self.dragging = true;
+        self.picked = ev.click_count >= 2;
         cx.notify();
     }
 
     fn drag_to(&mut self, key: Key, idx: usize, cx: &mut Context<Self>) {
-        if !self.dragging {
+        if !self.dragging || self.picked {
             return;
         }
         if let Some((a, _)) = self.selection {
             self.selection = Some((a, (key, idx)));
             cx.notify();
         }
+    }
+
+    /// The pointer moved anywhere in the window. Past the top or bottom, a
+    /// selection being dragged scrolls that way, faster further out, until
+    /// it comes back or lets go.
+    fn drag_edge(&mut self, ev: &MouseMoveEvent, bounds: Bounds<Pixels>, cx: &mut Context<Self>) {
+        if !self.dragging {
+            return;
+        }
+        if ev.pressed_button != Some(MouseButton::Left) {
+            self.dragging = false;
+            return;
+        }
+        let by = |out: Pixels| 1 + ((out / px(LINE)) as i32).clamp(0, 9);
+        let y = ev.position.y;
+        self.edge = if self.picked {
+            0
+        } else if y < bounds.top() {
+            -by(bounds.top() - y)
+        } else if y >= bounds.bottom() {
+            by(y - bounds.bottom())
+        } else {
+            0
+        };
+        if self.edge == 0 || self.edge_scroll.is_some() {
+            return;
+        }
+        self.edge_scroll = Some(cx.spawn(async move |this, cx| loop {
+            let more = this.update(cx, |v, cx| {
+                if v.painted.elapsed() > Duration::from_secs(1) {
+                    v.dragging = false;
+                }
+                if !v.dragging || v.edge == 0 {
+                    v.edge_scroll = None;
+                    return false;
+                }
+                v.scroll_by(px(LINE * v.edge as f32), cx);
+                // To the first or last piece in view.
+                let top = v.list.logical_scroll_top().item_ix;
+                let end = if v.edge < 0 {
+                    ((top, 0), 0)
+                } else {
+                    let last = v.blocks.len().saturating_sub(1);
+                    let seen = |ix: &usize| {
+                        let b = v.list.bounds_for_item(*ix);
+                        b.is_some_and(|b| b.top() < v.list.viewport_bounds().bottom())
+                    };
+                    let ix = (top..=last).take_while(seen).last().unwrap_or(last);
+                    ((ix, u32::MAX), usize::MAX)
+                };
+                if let Some((a, _)) = v.selection {
+                    v.selection = Some((a, end));
+                }
+                true
+            });
+            if !matches!(more, Ok(true)) {
+                break;
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(40))
+                .await;
+        }));
+    }
+
+    /// Scroll the page (keys, a drag past an edge); a split view follows.
+    fn scroll_by(&mut self, by: Pixels, cx: &mut Context<Self>) {
+        self.list.scroll_by(by);
+        cx.emit(RenderEvent::Scrolled(self.top_line()));
+        cx.notify();
+    }
+
+    fn scroll_to_end(&mut self, end: bool, cx: &mut Context<Self>) {
+        self.list.scroll_to(ListOffset {
+            item_ix: if end { self.blocks.len() } else { 0 },
+            offset_in_item: px(0.),
+        });
+        cx.emit(RenderEvent::Scrolled(self.top_line()));
+        cx.notify();
+    }
+
+    /// Most of what is on screen, keeping a little for your place.
+    fn page(&self) -> Pixels {
+        (self.list.viewport_bounds().size.height - px(LINE * 2.)).max(px(LINE))
     }
 
     // ---- spelling ----------------------------------------------------------
@@ -660,23 +767,25 @@ impl RenderView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(block) = self.blocks.get(ix).cloned() else {
+        let blocks = Rc::clone(&self.blocks);
+        let Some(block) = blocks.get(ix) else {
             return div().into_any_element();
         };
-        let s = cx.global::<AppState>().settings.clone();
-        let p = cx.global::<AppState>().palette.clone();
+        let state = cx.global::<AppState>();
+        let s = &state.settings;
+        let width = s.reading_width;
         let mut ctx = Ctx {
             ix,
             piece: 0,
             size: s.reading_size,
             spacing: s.line_spacing,
-            p: p.clone(),
+            p: state.palette.clone(),
             reading: s.reading_font.clone().into(),
             display: s.display_font.clone().into(),
             mono: s.mono_font.clone().into(),
             folder: self.doc.read(cx).folder().map(|f| f.to_path_buf()),
         };
-        let body = self.block_el(&block, &mut ctx, 0, window, cx);
+        let body = self.block_el(block, &mut ctx, 0, window, cx);
         let first = ix == 0;
         let last = ix + 1 == self.blocks.len();
         let gap = match &block.kind {
@@ -692,7 +801,7 @@ impl RenderView {
             .px(px(32.))
             .pt(px(if first { 44. } else { gap }))
             .when(last, |d| d.pb(px(160.)))
-            .child(div().w_full().max_w(px(s.reading_width)).child(body))
+            .child(div().w_full().max_w(px(width)).child(body))
             .into_any_element()
     }
 
@@ -1447,7 +1556,7 @@ fn word_around(text: &str, at: usize) -> Range<usize> {
     a..b
 }
 
-fn percent_decode(s: &str) -> String {
+pub fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -1490,6 +1599,7 @@ impl Render for RenderView {
             self.research(false, cx);
         }
         let bar = self.find_bar(cx);
+        let weak = cx.entity().downgrade();
         let p = ui::palette(cx);
         let s = &cx.global::<AppState>().settings;
         let reading: SharedString = s.reading_font.clone().into();
@@ -1518,6 +1628,19 @@ impl Render for RenderView {
             .text_color(hsla(p.term_fg))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(|this, _: &Up, _, cx| this.scroll_by(px(-LINE * 2.), cx)))
+            .on_action(cx.listener(|this, _: &Down, _, cx| this.scroll_by(px(LINE * 2.), cx)))
+            .on_action(cx.listener(|this, _: &PageUp, _, cx| this.scroll_by(-this.page(), cx)))
+            .on_action(cx.listener(|this, _: &PageDown, _, cx| this.scroll_by(this.page(), cx)))
+            .on_action(cx.listener(|this, _: &DocStart, _, cx| this.scroll_to_end(false, cx)))
+            .on_action(cx.listener(|this, _: &DocEnd, _, cx| this.scroll_to_end(true, cx)))
+            .on_action(cx.listener(|this, _: &CollapseCursors, w, cx| {
+                if this.find.is_some() {
+                    this.close_find(w, cx)
+                } else {
+                    cx.propagate()
+                }
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.dragging = false),
@@ -1553,6 +1676,22 @@ impl Render for RenderView {
                     self.list.clone(),
                     cx.processor(|this, ix, window, cx| this.render_block(ix, window, cx)),
                 )
+                .size_full(),
+            )
+            // Hears a drag wherever it goes, past the page's edges too.
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        let _ = weak.update(cx, |v, _| v.painted = Instant::now());
+                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                            if phase == gpui::DispatchPhase::Capture {
+                                let _ = weak.update(cx, |v, cx| v.drag_edge(ev, bounds, cx));
+                            }
+                        });
+                    },
+                )
+                .absolute()
                 .size_full(),
             )
             .children(bar)

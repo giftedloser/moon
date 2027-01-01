@@ -73,11 +73,20 @@ pub enum CaretShape {
 #[serde(default)]
 pub struct Settings {
     pub theme: String,
+    /// Follow the Windows light or dark appearance with the two themes below.
+    pub follow_system: bool,
+    /// The theme Follow Windows uses by day.
+    pub light_theme: String,
+    /// And by night.
+    pub dark_theme: String,
     pub accent: Option<Rgb>,
     /// "theme" for the theme's own picture, a scene name, or "off".
     pub backdrop: String,
     /// How much of the picture shows through a document, 0.05 to 0.8.
     pub backdrop_strength: f32,
+    /// Sparse animated details above the cached scene, only while active.
+    #[serde(default)]
+    pub backdrop_motion: bool,
     pub ui_font: String,
     pub ui_font_size: f32,
     pub mono_font: String,
@@ -102,7 +111,7 @@ pub struct Settings {
     pub dim_inactive_panes: bool,
     /// The serif "Moon" beside the mark in the title bar.
     pub show_wordmark: bool,
-    /// Title-bar buttons to hide: menu, view, sidebar, outline, split,
+    /// Title-bar buttons to hide: menu, view, sidebar, outline, split, print,
     /// palette, settings. The menu and settings are never both hidden.
     pub hidden_buttons: Vec<String>,
     /// Where tabs live: "top" (title bar) or "left" (a column, on the
@@ -146,9 +155,13 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: "Moon".into(),
+            follow_system: false,
+            light_theme: "Moon Light".into(),
+            dark_theme: "Moon".into(),
             accent: None,
             backdrop: "theme".into(),
             backdrop_strength: 0.25,
+            backdrop_motion: false,
             ui_font: "Geist".into(),
             ui_font_size: 12.5,
             mono_font: "Geist Mono".into(),
@@ -196,7 +209,7 @@ impl Default for Settings {
 impl Settings {
     pub fn sanitized(mut self) -> Self {
         self.backdrop_strength = self.backdrop_strength.clamp(0.05, 0.8);
-        self.ui_font_size = self.ui_font_size.clamp(10.0, 18.0);
+        self.ui_font_size = self.ui_font_size.clamp(10.0, 16.0);
         self.editor_font_size = self.editor_font_size.clamp(9.0, 32.0);
         self.editor_line_height = self.editor_line_height.clamp(1.0, 2.4);
         self.padding_x = self.padding_x.clamp(0.0, 64.0);
@@ -264,5 +277,17 @@ mod tests {
         }
         .sanitized();
         assert_eq!(wild.html_zoom, 2.0);
+        let big = Settings {
+            ui_font_size: 18.0,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(big.ui_font_size, 16.0);
+        let d = Settings::default();
+        assert!(!d.follow_system);
+        assert_eq!(
+            (d.light_theme.as_str(), d.dark_theme.as_str()),
+            ("Moon Light", "Moon")
+        );
     }
 }

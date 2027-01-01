@@ -69,6 +69,7 @@ pub struct Workspace {
     pub dialog: Option<dialog::Dialog>,
     pub sidebar_open: bool,
     pub outline_open: bool,
+    heading_cache: outline::HeadingCache,
     pub settings: settings_view::SettingsState,
     pub settings_focus: FocusHandle,
     /// The pane grid, when two documents or more are on screen.
@@ -152,6 +153,7 @@ impl Workspace {
         // Alt held while switching windows isn't a press of Alt.
         cx.observe_window_activation(window, |ws, _, _| ws.alt_alone = false)
             .detach();
+        univrs_ui::keys::intercept(window, cx, Self::record_key).detach();
         let mut ws = Self {
             window: Some(saved_bounds(window)),
             tabs: Vec::new(),
@@ -163,6 +165,7 @@ impl Workspace {
             closed: Vec::new(),
             dialog: None,
             sidebar_open: cx.global::<AppState>().settings.sidebar_open,
+            heading_cache: Default::default(),
             outline_open: cx.global::<AppState>().settings.outline_open,
             settings: Default::default(),
             settings_focus: cx.focus_handle(),

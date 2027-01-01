@@ -187,6 +187,12 @@ impl Backdrop {
             .is_some_and(|v| v != window.viewport_size())
     }
 
+    pub fn matches(&self, look: Look, slice: Slice) -> bool {
+        self.image
+            .as_ref()
+            .is_some_and(|(l, s, _)| *l == look && *s == slice)
+    }
+
     /// The picture on hand, whatever it was made for.
     pub fn current(&self) -> Option<(Slice, Arc<RenderImage>)> {
         self.image.as_ref().map(|(_, s, i)| (*s, i.clone()))
@@ -196,10 +202,7 @@ impl Backdrop {
     /// made), and the job to start, if any.
     pub fn want(&mut self, look: Look, slice: Slice) -> (Option<(Slice, Arc<RenderImage>)>, Want) {
         let current = self.image.as_ref().map(|(_, s, i)| (*s, i.clone()));
-        let fresh = self
-            .image
-            .as_ref()
-            .is_some_and(|(l, s, _)| *l == look && *s == slice);
+        let fresh = self.matches(look, slice);
         // A new picture, not just a new size: the old one dims out first.
         if self.image.as_ref().is_some_and(|(l, ..)| *l != look)
             && !matches!(self.fade, Fade::Dimming(_))

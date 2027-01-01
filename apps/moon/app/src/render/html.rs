@@ -17,7 +17,7 @@
 
 use super::serve;
 use crate::{
-    actions::{Confirm, Dismiss, Find, FindNext, FindPrevious},
+    actions::{CollapseCursors, Confirm, Dismiss, Find, FindNext, FindPrevious},
     doc::{Doc, DocEvent},
     library::{Library, Pin},
     state::AppState,
@@ -1109,6 +1109,13 @@ impl Render for HtmlView {
             .id("html")
             .key_context("Rendered Document")
             .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &CollapseCursors, w, cx| {
+                if this.find.is_some() {
+                    this.close_find(w, cx)
+                } else {
+                    cx.propagate()
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
